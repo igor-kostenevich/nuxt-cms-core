@@ -37,7 +37,7 @@ export interface ActivityRow {
   link: string | null
 }
 
-const SETTINGS_FIELDS = ['site_name', 'contact_email', 'contact_phone', 'logo', 'favicon', 'maintenance_mode'] as const
+const SETTINGS_FIELDS = ['site_name', 'contact_email', 'contact_phone', 'logo', 'favicon', 'maintenance_mode', 'analytics_enabled'] as const
 
 interface SettingsChange {
   field: string
@@ -99,6 +99,10 @@ function settingsRow(event: CmsActivityEvent, lookups: ActivityLookups): Activit
 
   if (changes.length === 1 && only?.field === 'maintenance_mode' && typeof only.to === 'boolean') {
     return { title: t(only.to ? 'cms.activity.events.maintenanceOn' : 'cms.activity.events.maintenanceOff'), link }
+  }
+
+  if (changes.length === 1 && only?.field === 'analytics_enabled' && typeof only.to === 'boolean') {
+    return { title: t(only.to ? 'cms.activity.events.analyticsOn' : 'cms.activity.events.analyticsOff'), link }
   }
 
   const fields = changes

@@ -16,6 +16,11 @@ const nav = [
 
 const year = new Date().getFullYear()
 
+// Analytics consent (013): a real site calls this from its cookie banner on
+// every page load. The playground tracks without waiting (consent:
+// 'not-required'); this button stands in for "Decline" of a banner.
+const { setConsent } = useCmsAnalytics()
+
 // Languages (010): the routing is this site's own (prefix except default).
 const route = useRoute()
 const locale = useCmsLocale()
@@ -137,6 +142,13 @@ useHead({
           >
             Admin
           </NuxtLink>
+          <button
+            type="button"
+            class="site-footer__consent"
+            @click="setConsent('denied')"
+          >
+            Decline analytics
+          </button>
         </nav>
       </div>
     </footer>
@@ -349,6 +361,15 @@ a {
   display: flex;
   justify-content: space-between;
   gap: 24px;
+}
+
+.site-footer__consent {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }
 
 .site-footer nav {

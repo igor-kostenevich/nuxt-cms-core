@@ -11,6 +11,7 @@ describe('resolveCmsConfig', () => {
       debug: true,
       defaultLocale: 'uk',
       editor: { historyLimit: 100 },
+      analytics: { consent: 'required', timeZone: 'UTC', exclude: [] },
     })
   })
 
@@ -69,6 +70,26 @@ describe('resolveCmsConfig', () => {
     ])
     expect(resolveCmsConfig({ editor: 'big' } as unknown as CmsConfig).ignored).toEqual([
       { key: 'editor', reason: 'type' },
+    ])
+  })
+
+  it('keeps valid analytics settings', () => {
+    const analytics = { consent: 'not-required', timeZone: 'America/New_York', exclude: ['/account', '/checkout/pay'] } as const
+    expect(resolveCmsConfig({ analytics: { ...analytics, exclude: [...analytics.exclude] } })).toEqual({
+      config: { ...defaultCmsConfig, analytics: { ...analytics, exclude: [...analytics.exclude] } },
+      ignored: [],
+    })
+  })
+
+  it('drops invalid analytics settings with a format reason', () => {
+    const result = resolveCmsConfig({
+      analytics: { consent: 'maybe', timeZone: 'Mars/Base', exclude: ['account', '/'] },
+    } as unknown as CmsConfig)
+    expect(result.config.analytics).toEqual(defaultCmsConfig.analytics)
+    expect(result.ignored).toEqual([
+      { key: 'analytics.consent', reason: 'format' },
+      { key: 'analytics.timeZone', reason: 'format' },
+      { key: 'analytics.exclude', reason: 'format' },
     ])
   })
 })

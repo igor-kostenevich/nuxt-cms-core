@@ -19,7 +19,32 @@ export interface CmsConfig {
      */
     historyLimit?: number
   }
+  /** Analytics (013). The provider itself is configured with env variables. */
+  analytics?: {
+    /**
+     * `required` (default): the tracking tag waits for the visitor's consent,
+     * given by the site's cookie banner through `useCmsAnalytics().setConsent()`.
+     * `not-required`: tracking starts without waiting. An explicit
+     * `setConsent('denied')` stops it in both modes.
+     */
+    consent?: CmsAnalyticsConsentMode
+    /**
+     * IANA time zone of the site, e.g. `Europe/Kyiv`. Days of the reports and
+     * of form submissions are counted in it. Must match the time zone of the
+     * GA4 property. Default `UTC`.
+     */
+    timeZone?: string
+    /**
+     * Path prefixes that are never tracked, e.g. `['/account', '/checkout']`.
+     * A prefix matches whole path segments (`/account` covers `/account/orders`,
+     * not `/accounts`), with or without a leading language segment (`/uk/account`).
+     * `/admin` is always excluded.
+     */
+    exclude?: string[]
+  }
 }
+
+export type CmsAnalyticsConsentMode = 'required' | 'not-required'
 
 /**
  * Config after merging with defaults. This is what CMS Core code works with.
@@ -29,6 +54,11 @@ export interface ResolvedCmsConfig {
   defaultLocale: string
   editor: {
     historyLimit: number
+  }
+  analytics: {
+    consent: CmsAnalyticsConsentMode
+    timeZone: string
+    exclude: string[]
   }
 }
 
@@ -46,6 +76,20 @@ export const CMS_LOCALE_PATTERN = /^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|\d{3}
 const formatChecks: Record<string, (value: unknown) => boolean> = {
   'defaultLocale': value => CMS_LOCALE_PATTERN.test(value as string),
   'editor.historyLimit': value => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 500,
+  'analytics.consent': value => value === 'required' || value === 'not-required',
+  'analytics.timeZone': value => isTimeZone(value as string),
+  'analytics.exclude': value => Array.isArray(value)
+    && value.every(item => typeof item === 'string' && /^\/[^?#\s]*$/.test(item) && item !== '/'),
+}
+
+function isTimeZone(value: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value })
+    return true
+  }
+  catch {
+    return false
+  }
 }
 
 export const defaultCmsConfig: ResolvedCmsConfig = {
@@ -53,6 +97,11 @@ export const defaultCmsConfig: ResolvedCmsConfig = {
   defaultLocale: 'en',
   editor: {
     historyLimit: 100,
+  },
+  analytics: {
+    consent: 'required',
+    timeZone: 'UTC',
+    exclude: [],
   },
 }
 
@@ -64,6 +113,8 @@ export const defaultCmsConfig: ResolvedCmsConfig = {
 export interface CmsRuntimeConfig {
   supabaseUrl: string
   supabaseKey: string
+  /** GA4 measurement ID (`G-…`), NUXT_PUBLIC_CMS_ANALYTICS_MEASUREMENT_ID. Empty: no tracking. */
+  analyticsMeasurementId: string
 }
 
 export function defineCmsConfig(config: CmsConfig): CmsConfig {

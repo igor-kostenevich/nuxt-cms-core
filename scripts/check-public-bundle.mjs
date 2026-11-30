@@ -56,6 +56,8 @@ const MARKERS = [
   // date picker it uses (@vuepic/vue-datepicker).
   { name: 'entry form renderer', pattern: 'entry-form-field', expected: true },
   { name: 'date picker', pattern: 'dp--theme-light', expected: true },
+  // 013: Chart.js of the Analytics screen (AdminLineChart, a lazy admin chunk).
+  { name: 'Chart.js', pattern: 'Failed to create chart', expected: true },
 ]
 
 function fail(message) {

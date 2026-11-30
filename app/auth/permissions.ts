@@ -23,6 +23,8 @@ const GRANTED: Record<CmsRole, readonly CmsPermission[]> = {
     'forms.view',
     'forms.manage',
     'activity.view',
+    'analytics.view',
+    'analytics.manage',
   ],
   admin: [
     'settings.update',
@@ -35,6 +37,7 @@ const GRANTED: Record<CmsRole, readonly CmsPermission[]> = {
     'forms.view',
     'forms.manage',
     'activity.view',
+    'analytics.view',
   ],
   editor: ['pages.edit', 'media.upload', 'media.edit'],
 }

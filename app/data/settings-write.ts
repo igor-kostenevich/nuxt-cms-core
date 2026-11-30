@@ -18,6 +18,11 @@ export function toSettingsWrite(settings: SiteSettingsForm): SiteSettingsWrite {
   }
 }
 
+/** The owner's analytics switch (013): written alone, guarded by the database. */
+export interface SiteAnalyticsWrite {
+  analytics_enabled: boolean
+}
+
 /** Brand columns the form actually changes. The foreign key rejects an unknown id. */
 export interface SiteBrandWrite {
   logo_media_id?: string | null

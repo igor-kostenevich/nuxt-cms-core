@@ -12,7 +12,8 @@
       "emailPlaceholder": "name@company.com",
       "logout": "Log out",
       "close": "Close",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "apply": "Apply"
     },
     "roles": {
       "owner": "Owner",
@@ -127,6 +128,12 @@
         "scope": "These preferences apply only to you, in this browser.",
         "confirmPublish": "Confirm before publishing",
         "confirmPublishHint": "Before Publish, show a reminder that the changes appear on the site right away."
+      },
+      "analytics": {
+        "title": "Statistics",
+        "enabled": "Collect visit statistics",
+        "hint": "Takes effect the next time site pages are opened. Statistics collected before are kept.",
+        "notConfigured": "Google Analytics is not set up by the developer, so no statistics are collected even when this is on."
       }
     },
     "validation": {
@@ -722,7 +729,8 @@
         "contact_phone": "contact phone",
         "logo": "logo",
         "favicon": "favicon",
-        "maintenance_mode": "maintenance mode"
+        "maintenance_mode": "maintenance mode",
+        "analytics_enabled": "statistics collection"
       },
       "events": {
         "page": {
@@ -769,7 +777,9 @@
           "force_unlock": "Unlocked “{name}” · {type}",
           "reorder": "Changed the order of {type}",
           "delete": "Deleted “{name}” for good · {type}"
-        }
+        },
+        "analyticsOn": "Statistics collection turned on",
+        "analyticsOff": "Statistics collection turned off"
       }
     },
     "pages": {
@@ -833,6 +843,124 @@
         "editDefault": "{type} — {title}"
       },
       "notFound": "This content type is not declared in cms.content.ts."
+    },
+    "analytics": {
+      "title": "Analytics",
+      "noAccess": "Analytics is available to the owner and admins.",
+      "periodLabel": "Period",
+      "lastDays": "Last {count} days",
+      "updated": "updated {time}",
+      "openInGa": "Open in Google Analytics",
+      "delay": "Data comes from Google Analytics. It is updated with a delay of up to 48 hours, so the numbers for the last day may still change.",
+      "loading": "Loading statistics…",
+      "noData": "No data for this period yet.",
+      "vsPrevious": "{value} vs previous period",
+      "noComparison": "Nothing to compare with",
+      "topPages": "Top pages",
+      "sources": "Traffic sources",
+      "countries": "Countries",
+      "shareOfVisits": "visits · share",
+      "others": "Others",
+      "unknown": "Unknown",
+      "otherRow": "Others (grouped by Google)",
+      "metrics": {
+        "visitors": {
+          "label": "Visitors",
+          "hint": "How many different people opened the site in the period."
+        },
+        "visits": {
+          "label": "Visits",
+          "hint": "How many times people came to the site. One person can visit several times."
+        },
+        "pageViews": {
+          "label": "Page views",
+          "hint": "How many pages were viewed in total."
+        },
+        "formSubmissions": {
+          "label": "Form submissions",
+          "hint": "How many submissions came through the site's forms, without spam."
+        }
+      },
+      "chart": {
+        "visitors": "Visitors per day",
+        "visits": "Visits per day",
+        "pageViews": "Page views per day"
+      },
+      "channels": {
+        "direct": "Direct",
+        "organicSearch": "Search",
+        "paidSearch": "Search ads",
+        "organicSocial": "Social media",
+        "paidSocial": "Social media ads",
+        "referral": "Other websites",
+        "email": "Email",
+        "video": "Video",
+        "paidVideo": "Video ads",
+        "display": "Display ads",
+        "crossNetwork": "Google Ads",
+        "paidOther": "Other ads",
+        "organicShopping": "Shopping",
+        "paidShopping": "Shopping ads",
+        "affiliates": "Affiliates",
+        "sms": "SMS",
+        "push": "Push notifications",
+        "audio": "Audio",
+        "unknown": "Unknown"
+      },
+      "notices": {
+        "notConfigured": {
+          "title": "Google Analytics is not connected yet",
+          "body": "Visit statistics will appear once the site's developer sets up Google Analytics. Form submissions are already shown."
+        },
+        "misconfigured": {
+          "title": "Could not get data from Google Analytics",
+          "body": "The connection settings are incomplete or Google denies access. Contact the site's developer."
+        },
+        "quota": {
+          "title": "Google is limiting requests for now",
+          "body": "Reload the page a little later."
+        },
+        "unavailable": {
+          "title": "Google Analytics is not responding",
+          "body": "Reload the page a little later. Form submissions come from the site itself."
+        },
+        "stale": {
+          "title": "Showing earlier data",
+          "body": "Google Analytics is unavailable right now, so statistics received earlier are shown, for the dates above."
+        },
+        "collecting": {
+          "title": "Statistics are being collected",
+          "body": "The first data appears within 24–48 hours after the first visits."
+        },
+        "partial": {
+          "title": "Some data is approximate",
+          "body": "Google hid or grouped part of the data to protect visitors' privacy. The overall picture is right."
+        },
+        "disabled": {
+          "title": "Collecting statistics is turned off",
+          "body": "The owner turned collecting off in Settings. New visits are not recorded; statistics collected before are still available."
+        },
+        "noTracking": {
+          "title": "The site does not send statistics",
+          "body": "The Google Analytics code is not set up on the site, so new visits are not recorded. Contact the site's developer."
+        },
+        "timeZone": {
+          "title": "Time zones differ",
+          "body": "Google Analytics counts days in {zone}, the site in {site}. Days on the chart and submissions may not match exactly."
+        }
+      },
+      "devices": "Devices",
+      "deviceNames": {
+        "desktop": "Desktop",
+        "mobile": "Mobile",
+        "tablet": "Tablet",
+        "tv": "TV"
+      },
+      "range": {
+        "label": "Range dates"
+      },
+      "previousValue": "was {value}",
+      "visitsTotal": "visits"
     }
   }
 }

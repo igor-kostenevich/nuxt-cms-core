@@ -16,7 +16,7 @@ definePageMeta({
 const { t, locale: adminLocale } = useAdminI18n()
 const { can } = usePermissions()
 const { required, email: emailRule, phone: phoneRule } = useAdminValidation()
-const { settings, translations, error: loadError, save, saveTranslations, ready } = useAdminSettings()
+const { settings, translations, error: loadError, save, saveAnalytics, saveTranslations, ready } = useAdminSettings()
 // Every language, hidden ones included: a language being translated needs its site name too.
 const { languages, defaultLanguage, ready: languagesReady } = useAdminLanguages()
 const defaultLocale = computed(() => defaultLanguage.value.code)
@@ -78,6 +78,28 @@ const [siteName, siteNameProps] = defineField('siteName', fieldOptions)
 const [contactEmail, contactEmailProps] = defineField('contactEmail', fieldOptions)
 const [contactPhone, contactPhoneProps] = defineField('contactPhone', fieldOptions)
 const [maintenanceMode] = defineField('maintenanceMode')
+
+// Statistics (013): the owner's switch, saved at once and apart from the form.
+// It only says whether the site may collect; whether analytics is set up at
+// all is the developer's env (the measurement ID).
+const canManageAnalytics = computed(() => can('analytics.manage'))
+const trackingConfigured = Boolean((useRuntimeConfig().public.cms as { analyticsMeasurementId?: string } | undefined)?.analyticsMeasurementId)
+const analyticsEnabled = ref(current?.analyticsEnabled ?? true)
+const analyticsSaving = ref(false)
+const analyticsFailure = ref('')
+
+async function toggleAnalytics(next: boolean) {
+  analyticsSaving.value = true
+  analyticsFailure.value = ''
+
+  try {
+    analyticsEnabled.value = (await saveAnalytics(next)).analyticsEnabled
+  } catch (cause) {
+    analyticsFailure.value = t(adminErrorKey(cause))
+  } finally {
+    analyticsSaving.value = false
+  }
+}
 
 const onSubmit = handleSubmit(async (values) => {
   if (!canUpdate.value) {
@@ -248,10 +270,45 @@ const onSubmit = handleSubmit(async (values) => {
         {{ t('cms.settings.save') }}
       </AdminButton>
     </form>
+
+    <section
+      v-if="!loadError && canManageAnalytics"
+      class="settings-card settings-analytics"
+      aria-labelledby="settings-analytics-title"
+    >
+      <h2
+        id="settings-analytics-title"
+        class="settings-card__title"
+      >
+        {{ t('cms.settings.analytics.title') }}
+      </h2>
+      <AdminAlert
+        v-if="analyticsFailure"
+        tone="danger"
+        :title="analyticsFailure"
+      />
+      <AdminSwitch
+        :model-value="analyticsEnabled"
+        :label="t('cms.settings.analytics.enabled')"
+        :hint="t('cms.settings.analytics.hint')"
+        :disabled="analyticsSaving"
+        @update:model-value="toggleAnalytics"
+      />
+      <p
+        v-if="!trackingConfigured"
+        class="settings-card__hint"
+      >
+        {{ t('cms.settings.analytics.notConfigured') }}
+      </p>
+    </section>
   </AdminSettingsLayout>
 </template>
 
 <style scoped>
+.settings-analytics {
+  margin-top: var(--cms-space-4);
+}
+
 .settings-card :deep(.settings__save) {
   align-self: flex-start;
 }

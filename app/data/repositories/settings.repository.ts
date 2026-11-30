@@ -2,7 +2,7 @@ import type { H3Event } from 'h3'
 import type { SiteBrandForm, SiteSettings, SiteSettingsForm, SiteSettingsTranslation } from '../../types/settings'
 import { CmsDataError } from '../errors'
 import { MEDIA_COLUMNS, toCmsMedia, type MediaRow } from '../media-row'
-import { toBrandWrite, toSettingsWrite, type SiteBrandWrite, type SiteSettingsWrite } from '../settings-write'
+import { toBrandWrite, toSettingsWrite, type SiteAnalyticsWrite, type SiteBrandWrite, type SiteSettingsWrite } from '../settings-write'
 import { createSupabaseStorage } from '../storage/supabase-storage'
 import { getSupabaseClient, toCmsDataError } from '../supabase'
 
@@ -11,7 +11,7 @@ const TABLE = 'cms_site_settings'
 const TRANSLATIONS_TABLE = 'cms_site_settings_translations'
 // Brand media come embedded through the foreign keys: one request. RLS on
 // cms_media hides a deleted item, so it reads as null.
-const COLUMNS = 'site_name, contact_email, contact_phone, maintenance_mode, '
+const COLUMNS = 'site_name, contact_email, contact_phone, maintenance_mode, analytics_enabled, '
   + `logo:cms_media!cms_site_settings_logo_media_fkey(${MEDIA_COLUMNS}), `
   + `favicon:cms_media!cms_site_settings_favicon_media_fkey(${MEDIA_COLUMNS})`
 /** The only row: `cms_site_settings_single_row` enforces `id = 1`. */
@@ -23,6 +23,7 @@ interface SiteSettingsRow {
   contact_email: string | null
   contact_phone: string | null
   maintenance_mode: boolean
+  analytics_enabled: boolean
   logo?: MediaRow | null
   favicon?: MediaRow | null
 }
@@ -36,6 +37,7 @@ export function createSettingsRepository(request?: H3Event) {
       contactEmail: row.contact_email,
       contactPhone: row.contact_phone,
       maintenanceMode: row.maintenance_mode,
+      analyticsEnabled: row.analytics_enabled,
       logo: row.logo ? toCmsMedia(row.logo, storage) : null,
       favicon: row.favicon ? toCmsMedia(row.favicon, storage) : null,
     }
@@ -103,7 +105,7 @@ export function createSettingsRepository(request?: H3Event) {
    * The auth adapter is imported only when this runs, so a public read of
    * settings does not pull the session client into its bundle.
    */
-  async function write(values: SiteSettingsWrite | SiteBrandWrite): Promise<SiteSettings> {
+  async function write(values: SiteSettingsWrite | SiteBrandWrite | SiteAnalyticsWrite): Promise<SiteSettings> {
     const { getSupabaseAuthClient } = await import('../supabase-auth')
     const { data, error } = await getSupabaseAuthClient(request)
       .from(TABLE)
@@ -136,5 +138,10 @@ export function createSettingsRepository(request?: H3Event) {
     return Object.keys(values).length > 0 ? write(values) : get()
   }
 
-  return { get, update, updateBrand, listTranslations, updateTranslation }
+  /** The owner's analytics switch (013). The database refuses it to anyone but the owner. */
+  function setAnalyticsEnabled(enabled: boolean): Promise<SiteSettings> {
+    return write({ analytics_enabled: enabled })
+  }
+
+  return { get, update, updateBrand, setAnalyticsEnabled, listTranslations, updateTranslation }
 }

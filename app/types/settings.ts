@@ -12,13 +12,19 @@ export interface SiteSettings {
   contactEmail: string | null
   contactPhone: string | null
   maintenanceMode: boolean
+  /**
+   * The owner's switch for collecting visit statistics on the site (013).
+   * Only the owner may change it (`analytics.manage`); it does not mean
+   * analytics is set up — that is the developer's env.
+   */
+  analyticsEnabled: boolean
   /** Settings → Brand (009). Null when not set or its media was deleted. */
   logo: CmsMedia | null
   favicon: CmsMedia | null
 }
 
 /** What Settings → General writes. */
-export type SiteSettingsForm = Omit<SiteSettings, 'logo' | 'favicon'>
+export type SiteSettingsForm = Omit<SiteSettings, 'logo' | 'favicon' | 'analyticsEnabled'>
 
 /**
  * What Settings → Brand writes: only the slots that changed, a media id or

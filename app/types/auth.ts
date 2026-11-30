@@ -17,6 +17,8 @@ export const CMS_PERMISSIONS = [
   'forms.view',
   'forms.manage',
   'activity.view',
+  'analytics.view',
+  'analytics.manage',
 ] as const
 export const CMS_USER_STATUSES = ['active', 'disabled'] as const
 

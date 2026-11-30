@@ -223,6 +223,25 @@ export function createFormsRepository(request?: H3Event) {
     }
   }
 
+  /**
+   * How many submissions arrived in [start, end): inbox and archived, not spam
+   * (Analytics, 013). Deleted ones are gone and not counted.
+   */
+  async function countByRange(start: string, end: string): Promise<number> {
+    const { count, error } = await (await getAuthClient(request))
+      .from('cms_form_submissions')
+      .select('id', { count: 'exact', head: true })
+      .in('location', ['inbox', 'archived'])
+      .gte('created_at', start)
+      .lt('created_at', end)
+
+    if (error) {
+      throw toCmsDataError(error, 'Failed to count submissions')
+    }
+
+    return count ?? 0
+  }
+
   /** Which of these submissions still exist: deleted ones are gone for good. */
   async function existing(ids: readonly string[]): Promise<Set<string>> {
     if (ids.length === 0) {
@@ -317,6 +336,7 @@ export function createFormsRepository(request?: H3Event) {
     listAll,
     get,
     neighbours,
+    countByRange,
     existing,
     setLocation,
     setRead,

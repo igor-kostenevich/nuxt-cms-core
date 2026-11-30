@@ -20,6 +20,15 @@ export type {
   CmsFormValidateContext,
   CmsFormValues,
 } from './forms'
+export type {
+  CmsAnalyticsMetric,
+  CmsAnalyticsOverview,
+  CmsAnalyticsPeriod,
+  CmsAnalyticsPoint,
+  CmsAnalyticsProviderStatus,
+  CmsAnalyticsRange,
+  CmsAnalyticsShare,
+} from './analytics'
 export type { CmsLinkResolver } from '../primitives/locale'
 export type { CmsFocalPoint, CmsImageValue, CmsMedia, CmsMediaMap } from './media'
 export type {

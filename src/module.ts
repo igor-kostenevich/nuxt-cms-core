@@ -162,9 +162,12 @@ export default defineNuxtModule({
       cms?: Partial<CmsRuntimeConfig>
     }
 
+    // analyticsMeasurementId (013): NUXT_PUBLIC_CMS_ANALYTICS_MEASUREMENT_ID at
+    // runtime. Set it for production only; without it the site loads no tag.
     publicRuntimeConfig.cms = {
       supabaseUrl: process.env.SUPABASE_URL ?? '',
       supabaseKey: process.env.SUPABASE_KEY ?? '',
+      analyticsMeasurementId: '',
       ...publicRuntimeConfig.cms,
     }
 
@@ -174,16 +177,25 @@ export default defineNuxtModule({
     // back to SUPABASE_SECRET itself (server/cms/supabase.ts).
     // `clientAddress` (NUXT_CMS_CLIENT_ADDRESS): where the visitor address for
     // the form limits comes from, `auto` by default (server/cms/client-address.ts).
-    const privateRuntimeConfig = nuxt.options.runtimeConfig as { cms?: { supabaseSecret?: string, clientAddress?: string } }
+    // Analytics reports (013): NUXT_CMS_ANALYTICS_PROPERTY_ID and
+    // NUXT_CMS_ANALYTICS_CREDENTIALS (the service account JSON key, raw or
+    // base64). Server-only like the secret key (server/cms/analytics/).
+    const privateRuntimeConfig = nuxt.options.runtimeConfig as {
+      cms?: { supabaseSecret?: string, clientAddress?: string, analyticsPropertyId?: string, analyticsCredentials?: string }
+    }
 
     privateRuntimeConfig.cms = {
       supabaseSecret: '',
       clientAddress: 'auto',
+      analyticsPropertyId: '',
+      analyticsCredentials: '',
       ...privateRuntimeConfig.cms,
     }
 
     const template = addTemplate({
       filename: 'cms/config.mjs',
+      // Written to disk: the Nitro server (the analytics route, 013) imports it too.
+      write: true,
       getContents: () => [
         `export const cmsVersion = ${JSON.stringify(version)}`,
         `export const cmsConfig = ${JSON.stringify(cmsConfig, null, 2)}`,
@@ -199,7 +211,7 @@ export default defineNuxtModule({
         `  export const cmsConfig: ResolvedCmsConfig`,
         `}`,
       ].join('\n'),
-    })
+    }, { nuxt: true, nitro: true })
 
     nuxt.options.alias['#cms/config'] = template.dst
 

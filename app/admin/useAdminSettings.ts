@@ -29,6 +29,13 @@ export function useAdminSettings() {
     return saved
   }
 
+  /** The owner's analytics switch (013), saved on its own. */
+  async function saveAnalytics(enabled: boolean): Promise<SiteSettings> {
+    const saved = await repository.setAnalyticsEnabled(enabled)
+    settings.value = saved
+    return saved
+  }
+
   /** Writes the texts of the languages whose value changed. */
   async function saveTranslations(next: SiteSettingsTranslation[]): Promise<void> {
     const stored = translationsQuery.data.value ?? []
@@ -51,6 +58,7 @@ export function useAdminSettings() {
     translations: translationsQuery.data,
     save,
     saveBrand,
+    saveAnalytics,
     saveTranslations,
   }
 }

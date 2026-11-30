@@ -911,6 +911,51 @@ middleware layer.
   `cms_entry_reorder` ставить живих у слоти живих і перенумеровує все, контракт і версія порядку живих без змін.
   Лічильник типу на оглядах — усі записи, довжина списку. Видалення — лише у вікні редагування (C-108).
 
+### Закрито в 013
+
+Рішення автора 2026-11-28 (були D-62, D-63) після spike власної аналітики на Supabase
+([звіт](./research/013-analytics-spike/013-analytics-spike-report.md)) і рев'ю інтеграції
+([рев'ю](./research/013-analytics-ga4-review.md)). Деталі — [013](./implementation/013-analytics.md).
+
+- **C-113. Джерело даних — GA4 Standard + Data API** (було D-62). Єдиний провайдер V1, лише безкоштовні можливості.
+  Власного збору подій у Supabase немає (spike: ризик квоти 500 MB, у 2× більше роботи). OAuth / Connect / Integrations
+  немає (C-97). Вузька межа провайдера — модуль `server/cms/analytics/ga4.ts` з нейтральним контрактом
+  `CmsAnalyticsOverview`; реєстру провайдерів немає.
+- **C-114. Credentials — server-only env, налаштовує розробник.** `NUXT_CMS_ANALYTICS_PROPERTY_ID`,
+  `NUXT_CMS_ANALYTICS_CREDENTIALS` (JSON ключа service account, сирий або base64); REST через `google-auth-library`,
+  без `@google-analytics/data`. Звіти — маршрут `GET /api/cms/analytics/overview?period=7|30|90` або `?from=&to=` (свій період — див. C-118; `getUser()` +
+  `cms_can('analytics.view')`, `Cache-Control: private, no-store`), кеш у пам'яті інстансу на 15 хв (за датами звіту,
+  in-flight, останній успішний звіт як `stale` з його датами, спільний cooldown провайдера). Метрики: Visitors = `activeUsers`,
+  Visits = `sessions`, Page views = `screenPageViews`; Form submissions — з `cms_form_submissions` (inbox + archived) у
+  `analytics.timeZone`, незалежно від GA. Діапазон дат один і абсолютний (GA `endDate` включний, межа заявок —
+  виключна), batch і countries падають незалежно, неповний звіт не витісняє останній повний з fallback.
+- **C-115. Tracking на публічному сайті** (було D-63). Тег вантажиться лише з `NUXT_PUBLIC_CMS_ANALYTICS_MEASUREMENT_ID`
+  (задається тільки для production) і не в dev. Ручний `page_view` на кожну навігацію (`send_page_view: false`; history
+  page views Enhanced Measurement вимикає розробник), адреса без query / hash крім `utm_source/medium/campaign`,
+  referrer — зовнішній на першому перегляді, далі попередня публічна сторінка. Не трекаються `/admin/**`, браузери
+  співробітників (`localStorage['cms:staff']`, ставить `cms-auth` після допуску активного CMS-користувача, також у Edit Mode), шляхи `analytics.exclude` (`cms.config.ts`, цілі
+  сегменти, з мовним сегментом попереду). Одна перевірка `canTrack` для всіх входів; Google signals і рекламні сигнали
+  вимкнені. Поле «GA ID» у Settings → SEO не робимо в 013: джерело правди — env (див. 015).
+- **C-116. Consent — мінімальний API.** `useCmsAnalytics().setConsent('granted' | 'denied')`; `analytics.consent:
+  'required'` (дефолт, Basic Consent Mode: до згоди нічого не вантажиться) або `'not-required'`. Явне `denied` зупиняє в
+  обох режимах: `ga-disable-<id>`, consent `denied`, видалення `_ga*`; повна зупинка автоматичних подій — після
+  reload. CMP — окрема тема (§3).
+- **C-117. Вимкнення власником.** `cms_site_settings.analytics_enabled` (публічне), змінює лише owner
+  (`analytics.manage`; тригер відхиляє зміну без права, бо RLS рядкова, C-06), подія в Activity. Діє з наступного
+  завантаження сторінок; відкриті вкладки — до reload. Звіти лишаються доступними.
+- **C-118. Права й екран.** `analytics.view` — owner, admin; `analytics.manage` — owner; editor доступу не має.
+  `/admin/analytics`: 7 / 30 / 90 днів (30 за замовчуванням) або свій період (*доповнено 2026-11-28*: 1–365 днів, не раніше
+  2 років тому, до вчора, за `analytics.timeZone`; попередній — така сама кількість днів перед ним; `?from=&to=`, запит
+  лише після «Застосувати»; кеш за датами `from|to` — до 20 діапазонів, LRU, спільний для пресету й тих самих дат, stale
+  для custom лише за точний діапазон, для пресету — ще й його останній звіт; спільний cooldown провайдера), 4 KPI з порівнянням
+  (відсоток і значення попереднього періоду), графік Chart.js (без vue-chartjs, лише в чанку адмінки) з перемиканням
+  Visitors / Visits / Page views без нового запиту, Top pages (назва з `cms.content.ts` за точним шляхом), джерела,
+  пристрої, країни (`countryId` → `Intl.DisplayNames`) з абсолютними числами (візити) поруч із «% візитів» серед показаних
+  категорій; null — «—», ніколи 0. *Доповнено 2026-11-29:* деталізація всередині груп — лише «Соцмережі», «Реклама в
+  соцмережах», «Інші сайти» (за джерелом) і пристрої (за операційною системою), країни без міст; донат лише для
+  пристроїв, решта списків — смужки. Контракт `CmsAnalyticsOverview` змінено адитивно (`period: 'custom'`,
+  `CmsAnalyticsShare.value` / `children`). Структура компонентів і розкладка — у [записі 013](./implementation/013-analytics.md).
+
 ---
 
 ## 3. Стан проекту
@@ -935,6 +980,7 @@ middleware layer.
 | 010d | Мова оригіналу незмінна (тригери, без конвертації); стабільні id колекцій із коду; «Тексти» пишуть оригінал і переклади в ті самі чернетки одним RPC, публікують вибрані сторінки з перевіркою версії; page-mutex `FOR NO KEY UPDATE`; конкурентні pgTAP через dblink | [010d](./implementation/010d-simplify.md) |
 | 011 | Форми з `cms.forms.ts`, `useCmsForm`, перший server route Core (`/api/cms/forms/[key]`) із secret-ключем; `cms_form_submit` з ідемпотентністю й лімітами; права `forms.*`; адмінка «Заявки» (інбокс, деталі, керування формами, CSV); мобільна адмінка; *доповнення C-97:* хук `cms:forms:submitted` | [011](./implementation/011-forms.md) |
 | 012 | `cms_activity` + запис у RPC і тригерах, право `activity.view`; екран `/admin/activity` (категорії, дні, keyset, SSR без hydration mismatch); перехід у History з підсвіченою або підвантаженою версією; прибрано `revisions.base` | [012](./implementation/012-activity.md) |
+| 013 | GA4 + Data API: `/api/cms/analytics/overview` (service account у server env, кеш 15 хв, stale), `/admin/analytics` (KPI, графік Chart.js, Top pages, джерела, пристрої, країни), заявки з Core; public tracking `cms-analytics.client.ts` (одна перевірка `canTrack`, ручні `page_view`, `/admin` / staff / `exclude`), `useCmsAnalytics().setConsent`; `analytics_enabled` (лише owner), права `analytics.view` / `analytics.manage` | [013](./implementation/013-analytics.md) |
 | 014 | `cms_documents` як спільна identity, `cms_entries` + адреси й RPC; типи записів у `cms.content.ts`; розділи Pages і Content; Edit Mode записів і діалог Content з формою зі схеми; `useCmsEntry` / `useCmsEntries`, `<CmsEntries>` (Automatic / Manual); Archive, ручний порядок; Media usage і Activity записів | [014](./implementation/014-content.md) |
 
 ### Drift код ↔ план
@@ -985,7 +1031,11 @@ middleware layer.
 | CSV-експорт заявок в Activity | 012 | Збирає браузер, серверної точки для чесного запису немає | Разом із server-side експортом |
 | Автор публікації в History | 012 | Видно в Activity; History показує лише дату | За потребою |
 | Події Activity від користувачів | 012 | Сутностей ще немає; `entity_type` — текст, формат адитивний (записи — 014, C-96) | 015.2 |
-| Cookie consent / CMP для tracking аналітики | C-97 | Tracking від нього залежить (ЄС / Велика Британія); окрема тема | 013 (D-63) |
+| Cookie consent / CMP для tracking аналітики | C-116 | Core дає лише `setConsent`; банер — сайт | Окремий епік |
+| Live-вимкнення аналітики у відкритих вкладках | C-117 | Діє з наступного завантаження сторінки | За потребою |
+| Заявки на графіку Analytics (по днях) | C-118 | Потрібен RPC з групуванням | За потребою |
+| `hostName`-фільтр звітів GA4, Workload Identity Federation замість ключа | C-114 | Тег вантажиться лише в production; ключ — у server env | За потребою |
+| Назви записів Content у Top pages, об'єднання мовних версій сторінок | C-118 | Лише точний збіг шляху сторінки | За потребою |
 | Прибирання старих подій і бакетів лімітів від конкурентних pgTAP-тестів до 014 (нові прогони нічого не лишають) | 012 / 014 | Видаляти лише за точними id, за згодою автора | Окрема мала задача |
 | Політика зберігання / видалення / анонімізації `actor_email` в Activity (R-21) | 012 | V1 зберігає знімок безстроково, також після видалення користувача | Перед сайтами з юридичними вимогами до персональних даних |
 | Аудит `EXECUTE` старих внутрішніх SQL-функцій для `service_role` (нові функції 012 його відкликають, старі — ні) | 012 рев'ю | `BYPASSRLS` не робить зайві `EXECUTE` автоматично безпечними; перевизначення старих RPC зараз ризикованіше за користь | Security hardening |
@@ -1268,7 +1318,7 @@ read → draft → edit → publish до локалізації; Collections п�
 
 ### 013 — Analytics
 
-`todo` · Фаза 3
+`in progress` (реалізовано, рев'ю) · Фаза 3
 
 *Змінено (C-97):* замість універсального «Integrations (перший живий provider)». Integrations у V1 немає,
 сповіщення форм — Client Project через `cms:forms:submitted`.
@@ -1276,7 +1326,7 @@ read → draft → edit → publish до локалізації; Collections п�
 - **Ціль.** Власник бачить основну статистику сайту в CMS, не відкриваючи зовнішні сервіси.
 - **Будуємо (вимоги; реалізацію визначить аналіз):**
   - метрики Visitors, Sessions, Page views, Form submissions з порівнянням із попереднім періодом;
-  - періоди 7 / 30 / 90 днів;
+  - періоди 7 / 30 / 90 днів і свій період (до 365 днів, додано в 013 рішенням автора);
   - графік відвідувачів у часі;
   - Top pages, Traffic sources, Devices, Countries;
   - підключення tracking на публічному сайті.
@@ -1284,7 +1334,9 @@ read → draft → edit → publish до локалізації; Collections п�
   до закриття D-62 і D-63.
 - **Залежності.** 011 (Form submissions — дані Core).
 - **Передумова.** Окремий архітектурний аналіз: джерело даних, credentials, consent, CSP, public bundle.
-- **Блокуючі рішення.** D-62, D-63.
+- **Блокуючі рішення.** Закрито автором 2026-11-28 → C-113…C-118 (було D-62, D-63).
+- **Запис.** [013](./implementation/013-analytics.md); сценарії — [analytics](./testing/analytics.md); гайд —
+  [analytics](./guides/analytics.md).
 - **Джерела.** Б15 §19–20; дизайн-ТЗ §6; R-17.
 
 ### 014 — Pages / Content: самостійні записи
@@ -1316,13 +1368,15 @@ read → draft → edit → publish до локалізації; Collections п�
    сторінки зі статусом і Edit, типи з route). Лишається: soft delete, View / History / Publish зі списку.
 2. Settings → Users (C-19) — в ТЗ цього екрану немає, треба додати.
 3. Settings → SEO / Social / Advanced / Navigation — окремі таблиці/поля; maintenance і robots
-   на публічному сайті (C-35; maintenance — server middleware, 503).
+   на публічному сайті (C-35; maintenance — server middleware, 503). *Після 013:* поле «GA ID» вирішується тут;
+   джерело правди Measurement ID — env (C-115), тож поле, якщо буде, лише показує його.
 4. System — Owner-only, read-only overview (версії, environment, diagnostics); в ТЗ розділу
    немає — треба додати; багато пунктів лишаються Soon.
-5. Dashboard як агрегатор — коли є Forms + Activity + Analytics (013, коли буде).
+5. Dashboard як агрегатор — коли є Forms + Activity + Analytics. *013 готовий:* віджет бере той самий
+   `GET /api/cms/analytics/overview` і `CmsAnalyticsOverview` (`metrics`, `series`), графік — `AdminLineChart`.
 6. `cms.config.ts` розширюється по факту потреби епіку, не окремим «конфіг-епіком».
 
-- **Anti-scope.** Власний аналітичний рушій (якщо його не обере D-62), Sessions / 2FA,
+- **Anti-scope.** Власний аналітичний рушій (C-113: джерело — GA4), Sessions / 2FA,
   запуск оновлень з Admin, редагування env через UI.
 - **Блокуючі рішення.** D-45, D-46, D-47, D-48, D-49, D-58.
 - **Джерела.** §27; Б10, Б11; дизайн-ТЗ §1, §6, §9.
@@ -1381,7 +1435,7 @@ read → draft → edit → publish до локалізації; Collections п�
 
 | Тема | Правило |
 | --- | --- |
-| Performance (Б17) | Public не тягне Admin/Editor/Tiptap/admin CSS — перевірка бандла в DoD. Дані на рівні сторінки, без N+1 (`mediaId` резолвляться пакетно). Pagination і server search в Admin. Draft поза public cache. Третьосторонні скрипти — лише через явну конфігурацію (tracking — 013, D-63; C-97). |
+| Performance (Б17) | Public не тягне Admin/Editor/Tiptap/admin CSS — перевірка бандла в DoD. Дані на рівні сторінки, без N+1 (`mediaId` резолвляться пакетно). Pagination і server search в Admin. Draft поза public cache. Третьосторонні скрипти — лише через явну конфігурацію (tracking — 013, C-115; C-97). |
 | Testing (Б18) | Vitest + Nuxt Test Utils. Unit: permissions, validation, status transitions, error mapping. Integration на локальному Supabase: Publish → Revision, Content Lock, FormsService. Component: `CmsText` / `CmsImage` / `CmsCollection` (stable ids). Smoke-тест міграцій, bundle regression. Без E2E, snapshots, coverage-цілей. |
 | Security (Б6, Б11) | `can()` в UI ≠ захист; RLS на кожну mutation; secret key лише server-side; заборона self-escalation у `cms_users`; останній Owner захищений у БД. |
 | Configuration (Б10) | П'ять рівнів (C-28) не змішуються; `cms.config.ts` серіалізований (C-27). |
@@ -1404,8 +1458,6 @@ read → draft → edit → publish до локалізації; Collections п�
 
 | ID | Епік | Питання | Варіанти | Рекомендація |
 | --- | --- | --- | --- | --- |
-| D-62 | 013 | Джерело даних Analytics | GA4 + Data API (service account у server-only env); Umami або аналог з API; власний збір подій | Потрібен окремий аналіз; власний збір — лише з обґрунтуванням |
-| D-63 | 013 | Tracking на публічному сайті | ID у конфігурації / env Client Project чи в CMS; завантаження лише на production; залежність від cookie consent (CMP — окрема тема); CSP; public bundle | Потрібен окремий аналіз |
 
 ### Фаза 4–5
 
@@ -1452,7 +1504,7 @@ read → draft → edit → publish до локалізації; Collections п�
 | R-14 | `@nuxtjs/i18n` в Core layer | Злиття locales із Client, vue-i18n у public | Вирішено в 004c (C-36) |
 | R-15 | `cms.config.ts` серіалізується в client bundle | Функції губляться, «приватні» значення стають публічними | C-27 |
 | R-16 | Custom scripts в Admin | Навмисний stored-XSS канал | D-47 |
-| R-17 | GA4 Data API для Analytics/Dashboard потребує OAuth / service account | Сторінка Analytics із ТЗ — окремий проєкт | 013 (D-62), 015 (D-49) |
+| R-17 | GA4 Data API для Analytics/Dashboard потребує OAuth / service account | Сторінка Analytics із ТЗ — окремий проєкт | Вирішено в 013: service account у server env (C-114); блокування ключів в організаціях — гайд |
 | R-18 | `navigator.sendBeacon` не передає `Authorization` | Release lock при закритті вкладки не автентифікується | Вирішено в 008: `fetch keepalive` з кешованим токеном (C-69) |
 | R-19 | SMTP-бібліотеки потребують Node runtime | Не працюють на edge-хостингах | Неактуально для Core (C-97): провайдера й runtime обирає Client Project (на edge — HTTP-API) |
 | R-20 | Поле, яке мовою за замовчуванням ніколи не редагували (дефолт із коду), перекладене іншою мовою | Після зміни мови за замовчуванням стара мова показує там текст нової, а не дефолт із коду | **Закрито в 010d:** мова оригіналу незмінна, зміни й конвертації немає (C-87) |
@@ -1486,11 +1538,11 @@ read → draft → edit → publish до локалізації; Collections п�
 | Activity: Restore з diff | Restore лише в History, Activity веде туди; diff немає | C-96 |
 | Media: Replace «з медіатеки» | Змішує Replace Media і Change Image | 009: Replace — лише новий файл; інше зображення вибирають у полі |
 | Integrations: 8 провайдерів | Універсального розділу немає; сервіси — Client Project, аналітика — 013 | C-97 |
-| Settings → SEO: GA ID | GA в кількох місцях — одне джерело визначить аналіз Analytics | 013 (D-63) |
+| Settings → SEO: GA ID | Джерело правди Measurement ID — env (C-115); поле в SEO, якщо буде, лише показує його | 015 |
 | Settings → Brand: основний колір | Механізм передачі в CSS Client не визначений | D-48 |
 | Settings → Languages: «увімкнення мультимовності» | Конфлікт із config-прапорцем | Прибрано: мов > 1 (C-81) |
 | Settings → Advanced: custom scripts | Безпека і performance | D-47 |
-| Analytics: повна сторінка | Джерело даних не обране | 013, D-62, R-17 |
+| Analytics: повна сторінка | GA4 + Data API, без Connect (C-113…C-118) | Зроблено в 013 |
 
 ---
 

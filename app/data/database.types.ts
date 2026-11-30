@@ -509,6 +509,7 @@ export type Database = {
       }
       cms_site_settings: {
         Row: {
+          analytics_enabled: boolean
           contact_email: string | null
           contact_phone: string | null
           favicon_media_id: string | null
@@ -519,6 +520,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          analytics_enabled?: boolean
           contact_email?: string | null
           contact_phone?: string | null
           favicon_media_id?: string | null
@@ -529,6 +531,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          analytics_enabled?: boolean
           contact_email?: string | null
           contact_phone?: string | null
           favicon_media_id?: string | null

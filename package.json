@@ -47,7 +47,9 @@
     "@vuepic/vue-datepicker": "14.0.0",
     "@vueuse/core": "^15.0.0",
     "c12": "^3.3.4",
+    "chart.js": "^4.6.2",
     "date-fns": "^4.4.0",
+    "google-auth-library": "^11.3.4",
     "vee-validate": "^4.15.1"
   },
   "devDependencies": {

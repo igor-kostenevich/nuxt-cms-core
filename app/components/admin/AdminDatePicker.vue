@@ -12,6 +12,8 @@ import { VueDatePicker, type ModelValue } from '@vuepic/vue-datepicker'
 // Scoped to `.cms-admin` by Core's module (`?cms-admin`, src/admin-css.ts).
 import '@vuepic/vue-datepicker/dist/main.css?cms-admin'
 import { enUS, uk } from 'date-fns/locale'
+import { localDay } from '../../admin/dates'
+import { useAdminI18n } from '../../admin/useAdminI18n'
 
 type Value = string | [string, string] | null
 
@@ -30,7 +32,30 @@ const props = withDefaults(defineProps<{
   disabled?: boolean
   readonly?: boolean
   invalid?: boolean
-}>(), { mode: 'date', placeholder: undefined, locale: 'en', min: undefined, max: undefined })
+  /**
+   * The value changes only on the calendar's own Apply (Cancel / Esc keep it),
+   * for a choice that triggers work, e.g. loading a report. Default: at once.
+   */
+  confirm?: boolean
+  /** Longest range, days inclusive (range mode). */
+  maxDays?: number
+}>(), { mode: 'date', placeholder: undefined, locale: 'en', min: undefined, max: undefined, maxDays: undefined })
+
+const { t } = useAdminI18n()
+
+const rangeConfig = computed(() => (props.mode === 'range'
+  // The library's maxRange counts days between the ends: one less than inclusive.
+  ? { partialRange: false, ...(props.maxDays ? { maxRange: props.maxDays - 1 } : {}) }
+  : false))
+
+const actionRow = computed(() => ({
+  showSelect: true,
+  showCancel: true,
+  showNow: false,
+  showPreview: false,
+  selectBtnLabel: t('cms.common.apply'),
+  cancelBtnLabel: t('cms.common.cancel'),
+}))
 
 const LOCALES = { uk, en: enUS }
 const dateLocale = computed(() => LOCALES[props.locale as keyof typeof LOCALES] ?? enUS)
@@ -59,6 +84,10 @@ const pickerValue = computed<ModelValue>({
     model.value = (value as Value) ?? null
   },
 })
+
+// Bounds as local days, not UTC midnight (see localDay).
+const minDate = computed(() => localDay(props.min))
+const maxDate = computed(() => localDay(props.max))
 
 const inputFormat = computed(() => (props.mode === 'time' ? 'HH:mm' : 'dd.MM.yyyy'))
 
@@ -91,19 +120,20 @@ function onKeydown(event: KeyboardEvent) {
     <VueDatePicker
       v-model="pickerValue"
       :model-type="mode === 'time' ? undefined : 'yyyy-MM-dd'"
-      :range="mode === 'range' ? { partialRange: false } : false"
+      :range="rangeConfig"
       :time-picker="mode === 'time'"
       :time-config="{ enableTimePicker: mode === 'time', is24: true }"
       :formats="{ input: inputFormat, preview: inputFormat }"
       :locale="dateLocale"
       :week-start="1"
-      :min-date="min"
-      :max-date="max"
+      :min-date="minDate"
+      :max-date="maxDate"
       :placeholder="placeholder"
       :disabled="disabled"
       :readonly="readonly"
       :teleport="false"
-      :auto-apply="true"
+      :auto-apply="!confirm"
+      :action-row="confirm ? actionRow : undefined"
       :text-input="true"
       :aria-labels="{ input: label }"
       :input-attrs="{ clearable: true }"

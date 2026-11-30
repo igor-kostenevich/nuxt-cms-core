@@ -18,6 +18,8 @@ const expected: Record<CmsRole, Record<CmsPermission, boolean>> = {
     'forms.view': true,
     'forms.manage': true,
     'activity.view': true,
+    'analytics.view': true,
+    'analytics.manage': true,
   },
   admin: {
     'settings.update': true,
@@ -32,6 +34,8 @@ const expected: Record<CmsRole, Record<CmsPermission, boolean>> = {
     'forms.view': true,
     'forms.manage': true,
     'activity.view': true,
+    'analytics.view': true,
+    'analytics.manage': false,
   },
   editor: {
     'settings.update': false,
@@ -46,6 +50,8 @@ const expected: Record<CmsRole, Record<CmsPermission, boolean>> = {
     'forms.view': false,
     'forms.manage': false,
     'activity.view': false,
+    'analytics.view': false,
+    'analytics.manage': false,
   },
 }
 
