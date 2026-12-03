@@ -66,6 +66,6 @@ export function resolveCmsTexts(input: unknown): CmsTextsResolution {
     texts.push(typeof context === 'string' && context ? { key, text, context: context.slice(0, MAX_TEXT) } : { key, text })
   }
 
-  texts.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+  // The order of the file is the natural order of the Texts screen (010c).
   return { texts, ignored }
 }

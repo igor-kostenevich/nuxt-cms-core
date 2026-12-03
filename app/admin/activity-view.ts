@@ -194,6 +194,26 @@ function entryRow(event: CmsActivityEvent, lookups: ActivityLookups): ActivityRo
   return { title, link: editorUrl(`${type.route.slice(0, -'[slug]'.length)}${id}`, params) }
 }
 
+/** A group of site texts (010c): published in a language, or a version put back into its draft. */
+function textsRow(event: CmsActivityEvent, lookups: ActivityLookups): ActivityRow {
+  const { t } = lookups
+  const key = event.entityLabel ?? ''
+  const name = humanize(key)
+  const known = event.action === 'publish' || event.action === 'restore'
+  const language = event.locale ? ` · ${event.locale}` : ''
+
+  if (!known) {
+    return { title: t('cms.activity.events.unknown', { action: event.action, name }), link: null }
+  }
+
+  // Only a fixed admin route with an encoded key: the Texts screen at that group and language.
+  const link = lookups.can('pages.edit') && /^[\w-]+$/.test(key)
+    ? `/admin/texts?doc=${encodeURIComponent(`texts:${key}`)}${event.locale && /^[\w-]+$/.test(event.locale) ? `&locale=${encodeURIComponent(event.locale)}` : ''}`
+    : null
+
+  return { title: `${t(`cms.activity.events.texts.${event.action}`, { name })}${language}`, link }
+}
+
 /** The sentence of an event and where it leads. */
 export function describeActivity(event: CmsActivityEvent, lookups: ActivityLookups): ActivityRow {
   const { t } = lookups
@@ -240,6 +260,8 @@ export function describeActivity(event: CmsActivityEvent, lookups: ActivityLooku
     }
     case 'entry':
       return entryRow(event, lookups)
+    case 'texts':
+      return textsRow(event, lookups)
     case 'settings':
       return settingsRow(event, lookups)
     case 'submission':

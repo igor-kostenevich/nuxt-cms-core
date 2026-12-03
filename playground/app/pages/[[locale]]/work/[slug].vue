@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CmsImageValue, CmsRichTextValue } from 'nuxt-cms-core/types'
+import type { CmsCollectionItem, CmsImageValue, CmsRichTextValue } from 'nuxt-cms-core/types'
 
 // One case study (014): a page of its own, edited in Edit Mode. A missing or
 // archived one is a 404.
@@ -10,7 +10,13 @@ interface ProjectContent {
   summary?: string
   cover?: CmsImageValue
   body?: CmsRichTextValue
+  /** Blocks of the case study, each with its key facts (010c-2: item patterns of a type). */
+  sections?: CmsCollectionItem[]
 }
+
+const defaultSections: CmsCollectionItem[] = [
+  { id: 'challenge', title: 'Challenge', facts: [{ id: 'scope', text: 'Scope of the work' }] },
+]
 
 const { t } = useCmsText()
 const route = useRoute()
@@ -79,6 +85,41 @@ useHead({ title: () => project.value.title ?? '', htmlAttrs: { lang: () => entry
       field-key="body"
       class="project__body"
     />
+    <CmsCollection
+      :value="project.sections"
+      field-key="sections"
+      field-label="Sections"
+      :defaults="defaultSections"
+      :template="{ title: 'New section', facts: [] }"
+      class="project__sections"
+      item-tag="section"
+    >
+      <template #default="{ item }">
+        <CmsText
+          :value="item.title as string"
+          field-key="title"
+          field-label="Section title"
+          tag="h2"
+        />
+        <CmsCollection
+          :value="item.facts as CmsCollectionItem[]"
+          field-key="facts"
+          field-label="Facts"
+          :template="{ text: 'New fact' }"
+          tag="ul"
+          item-tag="li"
+        >
+          <template #default="{ item: fact }">
+            <CmsText
+              :value="fact.text as string"
+              field-key="text"
+              field-label="Fact"
+              tag="span"
+            />
+          </template>
+        </CmsCollection>
+      </template>
+    </CmsCollection>
   </main>
 </template>
 
@@ -89,4 +130,5 @@ useHead({ title: () => project.value.title ?? '', htmlAttrs: { lang: () => entry
 .project__title { margin: 8px 0 16px; font-size: 44px; line-height: 1.1; }
 .project__summary { font-size: 20px; color: #444; }
 .project__cover { width: 100%; border-radius: 16px; }
+.project__sections { display: grid; gap: 32px; margin-top: 48px; }
 </style>

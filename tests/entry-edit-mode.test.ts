@@ -8,12 +8,13 @@ import { pageStatus } from '../app/admin/useAdminPages'
 
 vi.mock('#cms/config', () => ({ cmsConfig: { defaultLocale: 'en' } }))
 vi.mock('#cms/content', () => ({ cmsContent: { pages: [], types: [] } }))
+vi.mock('#cms/schema', () => ({ cmsSchema: { buildId: 'build-1', builtAt: '2026-12-02T00:00:00.000Z' } }))
 
+const discovery = { register: vi.fn(async () => undefined) }
 const pages = {
   getEditable: vi.fn(async (key: string) => ({ key })),
   publish: vi.fn(async () => 'p'),
   acquireLock: vi.fn(async () => 'page-token'),
-  registerFields: vi.fn(async () => undefined),
   prepareUnloadRelease: vi.fn(async () => undefined),
   releaseLockOnUnload: vi.fn(),
 }
@@ -27,6 +28,7 @@ const entries = {
 
 vi.mock('../app/data/repositories/pages.repository', () => ({ createPagesRepository: () => pages }))
 vi.mock('../app/data/repositories/entries.repository', () => ({ createEntriesRepository: () => entries }))
+vi.mock('../app/data/repositories/field-discovery.repository', () => ({ createFieldDiscoveryRepository: () => discovery }))
 
 const { createDocumentRepository } = await import('../app/editor/document-repository')
 const { createEditorEngine } = await import('../app/editor/engine')
@@ -71,17 +73,19 @@ describe('the repository of the edited document', () => {
     const documents = createDocumentRepository({ bootstrapLocale: 'en' })
 
     await documents.repository.getEditable('home', null)
+    await documents.repository.registerFields('home', '/', [])
     expect(pages.getEditable).toHaveBeenCalledWith('home', null)
+    expect(discovery.register).toHaveBeenCalledWith({ page: 'home' }, '/', { id: 'build-1', builtAt: '2026-12-02T00:00:00.000Z' }, [])
 
     documents.edit({ kind: 'entry', type: 'post', requireSlug: true })
     await documents.repository.getEditable('e1', 'uk')
     await documents.repository.publish('e1', 'uk', 't1')
-    await documents.repository.registerFields('e1', '/blog/x', [], [])
+    await documents.repository.registerFields('e1', '/blog/x', [])
 
     expect(entries.getEditable).toHaveBeenCalledWith('post', 'e1', 'uk')
     expect(entries.publish).toHaveBeenCalledWith('post', 'e1', 'uk', 't1', { requireSlug: true })
-    // Entries keep no field registry.
-    expect(pages.registerFields).not.toHaveBeenCalled()
+    // An entry records the patterns of its type (010c-2), not a page registry.
+    expect(discovery.register).toHaveBeenLastCalledWith({ type: 'post' }, null, { id: 'build-1', builtAt: '2026-12-02T00:00:00.000Z' }, [])
   })
 
   it('prepares the release on tab close for both, before anything binds', async () => {

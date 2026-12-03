@@ -89,13 +89,19 @@ values
 insert into public.cms_site_settings_translations (locale, site_name)
 values ('uk', 'Сайт CMS Core');
 
--- Site texts in Ukrainian; English comes from cms.texts.ts (C-85).
-insert into public.cms_site_texts (key, locale, value)
-values
-  ('nav.about', 'uk', 'Про нас'),
-  ('nav.services', 'uk', 'Послуги'),
-  ('nav.contact', 'uk', 'Контакти'),
-  ('header.cta', 'uk', 'Написати нам');
+-- Site texts in Ukrainian; English comes from cms.texts.ts. A group of site texts
+-- is a document (C-120): its published translation is flat, key → text.
+with groups as (
+  insert into public.cms_text_groups (key)
+  values ('nav'), ('header')
+  returning id, key
+)
+insert into public.cms_page_published (page_id, locale, content)
+select g.id, 'uk', case g.key
+  when 'nav' then '{"nav.about": "Про нас", "nav.services": "Послуги", "nav.contact": "Контакти"}'::jsonb
+  else '{"header.cta": "Написати нам"}'::jsonb
+end
+  from groups g;
 
 -- Playground pages. Core migrations insert no pages: they belong to the Client Project.
 -- `about` is left out on purpose, to show a page without a row rendering its code defaults.

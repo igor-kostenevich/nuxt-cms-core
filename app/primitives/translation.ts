@@ -16,7 +16,7 @@ import { canSetAt, cloneDocument, getAt, isObject, setAt, splitPath, type Docume
  * not translated keeps the value of the default locale: that is the fallback.
  *
  * A leaf is written with the same rules as `cms_content_set` in SQL, which
- * the Texts screen writes the original with (`cms_page_set_texts`, 010d);
+ * the Texts screen writes the original with (`cms_texts_set`, 010c);
  * keep them identical (tests/fixtures/translation.json).
  */
 export type CmsTranslation = Record<string, unknown>
@@ -37,6 +37,46 @@ const NON_TEXT_LEAVES = new Set(['id', 'href', 'newTab', 'mediaId', 'focal', 'de
 
 function isRichTextDocument(value: unknown): boolean {
   return isObject(value) && value.type === 'doc'
+}
+
+function hasOnlyKeys(node: Record<string, unknown>, allowed: readonly string[]): boolean {
+  return Object.keys(node).every(key => allowed.includes(key))
+}
+
+/**
+ * The texts a stored value of a primitive keeps, by its exact set of keys
+ * (010c, C-122): the label of a link or button, the alt of an image, none in
+ * a rich text document, an entry selection (C-107) or an optional switch.
+ * Null when the node is not such a value: a collection item or a section that
+ * only happens to have an `href` stays an ordinary object.
+ * Same as `cms_primitive_text_keys` in SQL.
+ */
+function primitiveTextKeys(node: unknown): readonly string[] | null {
+  if (!isObject(node) || Object.keys(node).length === 0) {
+    return null
+  }
+
+  if (node.type === 'doc') {
+    return []
+  }
+
+  if (('href' in node || 'newTab' in node) && hasOnlyKeys(node, ['label', 'href', 'newTab'])) {
+    return ['label']
+  }
+
+  if (('mediaId' in node || 'focal' in node || 'decorative' in node) && hasOnlyKeys(node, ['mediaId', 'alt', 'decorative', 'focal'])) {
+    return ['alt']
+  }
+
+  if ((node.mode === 'automatic' || node.mode === 'manual') && hasOnlyKeys(node, ['mode', 'limit', 'ids'])) {
+    return []
+  }
+
+  if ('hidden' in node && hasOnlyKeys(node, ['hidden'])) {
+    return []
+  }
+
+  return null
 }
 
 /**
@@ -69,6 +109,13 @@ export function translationFits(base: DocumentNode | null | undefined, address: 
     const ancestor = getAt(root, segments.slice(0, depth).join('.'))
 
     if (ancestor !== undefined && ((!isObject(ancestor) && !Array.isArray(ancestor)) || isRichTextDocument(ancestor))) {
+      return false
+    }
+
+    // Below a stored value of a primitive only the text it keeps (C-122).
+    const texts = primitiveTextKeys(ancestor)
+
+    if (texts && (depth !== segments.length - 1 || !texts.includes(last))) {
       return false
     }
   }

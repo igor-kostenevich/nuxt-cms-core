@@ -1,13 +1,24 @@
 <script setup lang="ts">
+import { cmsContent } from '#cms/content'
+import { cmsTexts } from '#cms/texts'
+import { contentLabel } from '../../admin/content-label'
 import { editorUrl } from '../../admin/edit-path'
 import { adminErrorKey } from '../../admin/error-key'
 import { displayName } from '../../admin/languages'
-import type { PageTextRow, SiteTextRow, TextGroup } from '../../admin/texts'
+import { buildTextRows, formatCount, hasText, humanize, rowSources, textName, type TextRow, type TextRowsSources } from '../../admin/texts-rows'
+import { useAdminDiscovery } from '../../admin/useAdminDiscovery'
 import { useAdminI18n } from '../../admin/useAdminI18n'
 import { useAdminLanguages } from '../../admin/useAdminLanguages'
-import { useAdminTexts, type DraftPage } from '../../admin/useAdminTexts'
+import { targetKey, useAdminTextsScreen } from '../../admin/useAdminTextsScreen'
 import { useAdminToast } from '../../admin/useAdminToast'
-import { CmsDataError } from '../../data/errors'
+import type { CmsDiscoveryState } from '../../data/repositories/field-discovery.repository'
+import type { CmsTextsDraft, CmsTextsTarget } from '../../data/repositories/texts-documents.repository'
+import type { CmsTextsSearchHit } from '../../data/repositories/texts-screen.repository'
+import { routePrefix } from '../../editor/entry-route'
+
+// The translation file (010c-4) loads with its dialogs only: CSV and HTML parsers.
+const ExportDialog = defineAsyncComponent(() => import('../../components/admin/texts/ExportDialog.vue'))
+const ImportDialog = defineAsyncComponent(() => import('../../components/admin/texts/ImportDialog.vue'))
 
 definePageMeta({
   // The Client Project's layouts frame the site, not the admin.
@@ -15,14 +26,12 @@ definePageMeta({
   middleware: ['cms-auth'],
 })
 
-// Texts (C-86, C-89): every text of the site in one place, grouped by page and
-// by site-text group. A second way into the same drafts as Edit Mode: a page
-// text — in the original or a translation — goes into the draft of the
-// language, the same draft the editor saves, and is published with the same
-// operation. Site texts are live at once. Rich text is edited in Edit Mode.
-// "Publish" first waits for every save in flight, then lists the pages with a
-// draft: a page that also has changes from the editor (images, order, links)
-// is not ticked, so nothing goes live unnoticed.
+// Texts (010c-3, C-119): every text of the site in one table — pages, site
+// texts and the entries of collections — in the original or a translation.
+// A text goes into the draft of its document, the same draft Edit Mode saves,
+// and is published with "Publish changes". Which texts a document has is the
+// server's answer (the write rule); the screen names and orders them. Nothing
+// loads the whole site: a document when it is opened, entries 50 at a time.
 const { t, locale: adminLocale } = useAdminI18n()
 const { can } = usePermissions()
 const route = useRoute()
@@ -44,28 +53,12 @@ const locale = computed({
     void router.replace({ query: { ...route.query, locale: value === defaultLocale.value ? undefined : value } })
   },
 })
-const translating = computed(() => locale.value !== defaultLocale.value)
 
-const {
-  groups,
-  draftPages,
-  error,
-  ready,
-  pending,
-  savePageText,
-  saveSiteText,
-  settle,
-  publishPages,
-  openInEditor,
-} = useAdminTexts({
-  locale,
-  defaultLocale,
-  textsTitle: group => t('cms.texts.siteGroup', { group }),
-})
+const types = computed(() => cmsContent.types)
+const screen = useAdminTextsScreen({ locale, defaultLocale, types: computed(() => types.value.map(type => type.key)) })
+const translating = screen.translating
 
-await ready
-
-const canEditPages = computed(() => can('pages.edit'))
+const canEdit = computed(() => can('pages.edit'))
 const canPublish = computed(() => can('pages.publish'))
 
 function languageName(code: string) {
@@ -74,216 +67,534 @@ function languageName(code: string) {
 
 const languageOptions = computed(() => languages.value.map(language => ({
   value: language.code,
-  label: language.isDefault
-    ? t('cms.texts.defaultLanguage', { name: language.nativeName })
-    : language.active ? language.nativeName : t('cms.texts.hiddenLanguage', { name: language.nativeName }),
+  label: language.active ? language.nativeName : t('cms.texts.hiddenLanguage', { name: language.nativeName }),
 })))
 
-// ── Groups ────────────────────────────────────────────────────────────
+// ── What is open (in the URL: ?doc=page:home, texts:nav, type:post, entry:post:<id>) ──
 
-const onlyMissing = ref(false)
-const selectedId = ref<string | null>(null)
+type Selection =
+  | { view: 'page', key: string }
+  | { view: 'texts', key: string }
+  | { view: 'type', type: string }
+  | { view: 'entry', type: string, id: string }
 
-const pageGroups = computed(() => groups.value.filter(group => group.kind === 'page'))
-const textGroups = computed(() => groups.value.filter(group => group.kind === 'texts'))
-const selected = computed<TextGroup | null>(() =>
-  groups.value.find(group => group.id === selectedId.value) ?? groups.value[0] ?? null)
+const pageItems = computed(() => {
+  const declared = cmsContent.pages.map(page => ({ key: page.key, label: contentLabel(page.label, adminLocale.value) || page.key }))
+  const known = new Set(declared.map(page => page.key))
+  // Pages only Edit Mode has seen (not in cms.content.ts), when they have fields.
+  const others = screen.pages.value
+    .filter(page => !known.has(page.key) && page.fields.length > 0)
+    .map(page => ({ key: page.key, label: page.key }))
+  return [...declared, ...others]
+})
 
-const rows = computed(() => (selected.value?.rows ?? []).filter(row => !onlyMissing.value || row.missing))
+const groupItems = computed(() => [...new Set(cmsTexts.map(text => text.key.split('.')[0]!))]
+  .map(key => ({ key, label: humanize(key) })))
 
-/** Rows of a page under the blocks of the page they are in, in page order. */
-const sectioned = computed(() => rows.value.map((row, index) => {
-  const section = row.source === 'page' ? row.section : null
-  const previous = index > 0 ? rows.value[index - 1] : undefined
-  const previousSection = previous?.source === 'page' ? previous.section : null
+const typeItems = computed(() => types.value.map(type => ({ key: type.key, label: contentLabel(type.label, adminLocale.value) || type.key })))
 
-  return { row, header: section && section !== previousSection ? section : null }
-}))
+const selection = computed<Selection | null>(() => {
+  const raw = typeof route.query.doc === 'string' ? route.query.doc : ''
+  const [view, a, b] = raw.split(':')
+
+  if (view === 'page' && a) {
+    return { view, key: a }
+  }
+
+  if (view === 'texts' && a) {
+    return { view, key: a }
+  }
+
+  if (view === 'type' && a && types.value.some(type => type.key === a)) {
+    return { view, type: a }
+  }
+
+  if (view === 'entry' && a && b && types.value.some(type => type.key === a)) {
+    return { view, type: a, id: b }
+  }
+
+  const first = pageItems.value[0]
+  return first ? { view: 'page', key: first.key } : null
+})
+
+function select(next: Selection, focus?: string) {
+  const doc = next.view === 'page' || next.view === 'texts'
+    ? `${next.view}:${next.key}`
+    : next.view === 'type' ? `type:${next.type}` : `entry:${next.type}:${next.id}`
+
+  focusAddress.value = focus ?? null
+  void router.replace({ query: { ...route.query, doc } })
+}
+
+function targetOf(value: Selection | null): CmsTextsTarget | null {
+  if (!value || value.view === 'type') {
+    return null
+  }
+
+  return value.view === 'page'
+    ? { page: value.key }
+    : value.view === 'texts' ? { texts: value.key } : { entry: value.id, type: value.type }
+}
+
+function selectionOf(target: CmsTextsTarget): Selection {
+  return 'page' in target
+    ? { view: 'page', key: target.page }
+    : 'texts' in target ? { view: 'texts', key: target.texts } : { view: 'entry', type: target.type, id: target.entry }
+}
+
+const openType = computed(() => (selection.value?.view === 'type' || selection.value?.view === 'entry') ? selection.value.type : null)
+
+function openSelection(value: Selection | null) {
+  void screen.openDocument(targetOf(value))
+
+  // The list of a type is read each time it is opened: the counters of its entries
+  // change with every save, import and publish (the rows stay while it reloads).
+  if (value?.view === 'type') {
+    void screen.loadEntries(value.type)
+  }
+}
+
+// Reads happen in the browser only: the server renders the empty table (a read there has no session
+// and would put an error into the HTML that the browser then hydrates over).
+watch(selection, openSelection)
+onMounted(() => openSelection(selection.value))
+
+// ── Counters ─────────────────────────────────────────────────────────
+
+function counterText(kind: 'page' | 'texts' | 'type', key: string): string {
+  // Counters are about translation: the original shows none.
+  if (!translating.value) {
+    return ''
+  }
+
+  if (kind === 'type' && screen.countingTypes.has(key)) {
+    return '…'
+  }
+
+  const counter = screen.counters[`${kind}:${key}`]
+
+  // Not counted yet: nothing, never 0/0.
+  if (!counter) {
+    return ''
+  }
+
+  return `${formatCount(counter.translated)} / ${formatCount(counter.total)}`
+}
+
+function counterOpen(kind: 'page' | 'texts' | 'type', key: string): boolean {
+  const counter = screen.counters[`${kind}:${key}`]
+  return translating.value && !!counter && counter.translated < counter.total
+}
+
+// ── The open document ────────────────────────────────────────────────
+
+const typeOf = (key: string | null) => types.value.find(type => type.key === key) ?? null
+
+const sources = computed<TextRowsSources>(() => {
+  const value = selection.value
+  const kind = value?.view === 'page' ? 'page' : value?.view === 'texts' ? 'texts' : value?.view === 'entry' ? 'entry' : null
+
+  return kind
+    ? rowSources(
+        { kind, pageKey: value?.view === 'page' ? value.key : null, entryType: value?.view === 'entry' ? value.type : null },
+        { pages: screen.pages.value, patterns: screen.patterns, texts: cmsTexts, types: types.value, t, label: label => contentLabel(label as never, adminLocale.value) },
+      )
+    : {}
+})
+
+const rows = computed<TextRow[]>(() => (screen.document.value ? buildTextRows(screen.document.value, sources.value) : []))
+const onlyUntranslated = ref(false)
+const shownRows = computed(() => rows.value.filter(row =>
+  !onlyUntranslated.value || !translating.value || (row.unit.counted && !hasText(screen.valueOf(row.unit)))))
 
 watch(translating, (value) => {
   if (!value) {
-    onlyMissing.value = false
+    onlyUntranslated.value = false
   }
 })
 
-// ── Editing ───────────────────────────────────────────────────────────
+function rowName(row: TextRow): string {
+  return textName(screen.document.value?.kind ?? 'page', row, t)
+}
 
-/** What is typed, by row id; a row without an entry shows the stored value. */
-const edits = reactive<Record<string, string>>({})
-const status = reactive<Record<string, 'saving' | 'saved' | 'error'>>({})
-/**
- * The last value sent per row. A second change is compared with it, not with
- * the stored value, which lags while the first write is in flight.
- */
-const requested = new Map<string, string>()
+function rowSub(row: TextRow): string | null {
+  return screen.document.value?.kind === 'texts' && row.meta.context ? row.unit.address : null
+}
 
-function storedValue(row: PageTextRow | SiteTextRow) {
-  if (translating.value) {
-    return row.translation
+const documentTitle = computed(() => {
+  const value = selection.value
+
+  if (value?.view === 'page') {
+    return pageItems.value.find(page => page.key === value.key)?.label ?? value.key
   }
 
-  // The original: a stored change of the text from code, if any.
-  return row.source === 'text' ? (row.original === row.codeText ? '' : row.original) : row.stored
-}
-
-function valueOf(row: PageTextRow | SiteTextRow) {
-  return edits[row.id] ?? storedValue(row)
-}
-
-function placeholderOf(row: PageTextRow | SiteTextRow) {
-  return row.source === 'text' && !translating.value ? row.codeText : row.original
-}
-
-function editable(row: PageTextRow | SiteTextRow) {
-  if (row.source === 'text') {
-    return canPublish.value
+  if (value?.view === 'texts') {
+    return groupItems.value.find(group => group.key === value.key)?.label ?? value.key
   }
 
-  return canEditPages.value && row.translatable && !row.rich
-}
-
-/** The original with a stored change can go back to the text from code. */
-function resettable(row: PageTextRow | SiteTextRow) {
-  if (translating.value) {
-    return false
+  if (value?.view === 'entry') {
+    return screen.document.value?.title || t('cms.texts.untitled')
   }
 
-  return row.source === 'text'
-    ? canPublish.value && storedValue(row) !== ''
-    : canEditPages.value && !row.rich && row.resettable
-}
+  return typeItems.value.find(type => type.key === openType.value)?.label ?? ''
+})
 
-/**
- * What a page text write sends: empty means "no own text" — no translation,
- * or the text from code in the original. Inside a stored list there is no
- * text from code, so empty stays an empty text there.
- */
-function pageValue(row: PageTextRow, value: string): string | null {
-  if (value !== '') {
-    return value
-  }
-
-  return translating.value || !row.inStoredList ? null : ''
-}
-
-function failed(row: PageTextRow | SiteTextRow, value: string, cause: unknown) {
-  // Not sent after all: the same text typed again (or blurred again) retries.
-  if (requested.get(row.id) === value) {
-    requested.delete(row.id)
-  }
-
-  status[row.id] = 'error'
-  toasts.toast(cause instanceof CmsDataError && cause.code === 'locked'
-    ? t('cms.texts.pageOpen')
-    : t(adminErrorKey(cause)), { tone: 'error' })
-}
-
-/** Sends a value; the row settles when the last value sent has landed. */
-async function write(row: PageTextRow | SiteTextRow, value: string, send: () => Promise<void>) {
-  requested.set(row.id, value)
-  status[row.id] = 'saving'
-
-  try {
-    await send()
-
-    if (requested.get(row.id) === value) {
-      requested.delete(row.id)
-      Reflect.deleteProperty(edits, row.id)
-      status[row.id] = 'saved'
-    }
-  } catch (cause) {
-    failed(row, value, cause)
-  }
-}
-
-function save(row: PageTextRow | SiteTextRow) {
-  const typed = edits[row.id]
-
-  if (typed === undefined) {
-    return
-  }
-
-  const value = typed.trim()
-
-  if (value === (requested.get(row.id) ?? storedValue(row).trim())) {
-    if (!requested.has(row.id)) {
-      Reflect.deleteProperty(edits, row.id)
-    }
-
-    return
-  }
-
-  void write(row, value, () => row.source === 'page'
-    ? savePageText(row, pageValue(row, value))
-    : saveSiteText(row.id, row.key, value))
-}
-
-function revert(row: PageTextRow | SiteTextRow) {
-  edits[row.id] = ''
-  void write(row, '', () => row.source === 'page'
-    ? savePageText(row, null)
-    : saveSiteText(row.id, row.key, ''))
-}
-
-/** A page text lands in the draft; a site text is on the site at once. */
-function savedLabel(row: PageTextRow | SiteTextRow) {
-  return row.source === 'page' ? t('cms.texts.savedDraft') : t('cms.texts.savedLive')
-}
-
-/**
- * Edit Mode on the field. The path is written by anyone with pages.edit, so
- * an unsafe one (another admin screen, a query of its own) gives no link.
- */
-function editorLink(row: PageTextRow): string | null {
-  const query = new URLSearchParams({ field: row.address })
+/** Where the document is edited, with its history: Edit Mode or the entry form. */
+const editorLink = computed(() => {
+  const value = selection.value
+  const query = new URLSearchParams()
 
   if (translating.value) {
     query.set('locale', locale.value)
   }
 
-  return editorUrl(row.editPath ?? '/', query)
-}
+  if (value?.view === 'page') {
+    const declared = cmsContent.pages.find(page => page.key === value.key)
+    const known = screen.pages.value.find(page => page.key === value.key)
+    return editorUrl(known?.editPath ?? declared?.path ?? null, query)
+  }
+
+  if (value?.view === 'entry') {
+    const type = typeOf(value.type)
+
+    if (type?.route) {
+      const slug = screen.entriesOf(value.type).rows.find(row => row.id === value.id)?.slug
+      query.set('entry', value.id)
+      return editorUrl(`${routePrefix(type.route)}${slug ?? 'entry'}`, query)
+    }
+
+    return `/admin/content/${value.type}?entry=${encodeURIComponent(value.id)}`
+  }
+
+  return null
+})
+
+const progress = computed(() => {
+  const units = screen.document.value?.units ?? []
+  return { total: units.filter(unit => unit.counted).length, translated: units.filter(unit => unit.translated).length, all: units.length }
+})
+
+/** A text can be changed here: rights, the document not open in an editor, the schema for site texts and entries. */
+const readOnlyReason = computed(() => {
+  const current = screen.document.value
+
+  if (!canEdit.value) {
+    return t('cms.texts.readOnlyRights')
+  }
+
+  if (current?.openInEditor) {
+    return current.openBy ? t('cms.texts.openBy', { name: current.openBy }) : t('cms.texts.openInEditorNow')
+  }
+
+  if (current && current.kind !== 'page' && screen.schema.value !== 'ready') {
+    return t('cms.texts.readOnlySchema')
+  }
+
+  return null
+})
 
 /**
- * What a person calls the text: the label from the page code, else its kind
- * ("Heading", "Button", "Image description"); a site text is named by its
- * context. Keys and addresses are code: they stay in the tooltip only.
+ * Fields take input: not read only, no Discard / Restore running, and the
+ * document on screen is the one asked for (while the next one loads, the old
+ * rows are not editable: C-4).
  */
-function rowLabel(row: PageTextRow | SiteTextRow) {
-  if (row.source === 'text') {
-    return row.context || row.key
+const fieldsDisabled = computed(() => readOnlyReason.value !== null || screen.busy.value || screen.documentLoading.value || !screen.loaded.value)
+
+// ── Focus a text (a search hit) ──────────────────────────────────────
+
+const focusAddress = ref<string | null>(null)
+const table = ref<HTMLElement | null>(null)
+
+watch([() => screen.document.value, () => screen.loaded.value, focusAddress], async ([current, shown, address]) => {
+  const wanted = targetOf(selection.value)
+
+  // Only once the document asked for is the one on screen: an older one still showing
+  // would take the focus request and drop it (C-13).
+  if (!current || !address || !shown || !wanted || targetKey(shown.target) !== targetKey(wanted) || shown.locale !== locale.value) {
+    return
   }
 
-  if (row.label) {
-    return row.label
+  await nextTick()
+  const row = table.value?.querySelector<HTMLElement>(`[data-address="${CSS.escape(address)}"]`)
+  row?.scrollIntoView({ block: 'center' })
+  row?.querySelector<HTMLElement>('textarea, [contenteditable="true"]')?.focus()
+  focusAddress.value = null
+})
+
+// ── Entries of a type ────────────────────────────────────────────────
+
+let entriesTimer: ReturnType<typeof setTimeout> | null = null
+
+function searchEntries(type: string, value: string) {
+  screen.entriesOf(type).search = value
+
+  if (entriesTimer) {
+    clearTimeout(entriesTimer)
   }
 
-  const kind = row.kind === 'text' && /^h[1-6]$/.test(row.tag ?? '') ? 'heading' : row.kind
-  const name = t(`cms.texts.kinds.${kind}`)
-
-  return row.item ? t('cms.texts.inItem', { name, number: row.item }) : name
+  entriesTimer = setTimeout(() => void screen.loadEntries(type), 300)
 }
 
-function rowCode(row: PageTextRow | SiteTextRow) {
-  return row.source === 'page' ? row.address : row.key
+function toggleArchived(type: string, value: boolean) {
+  screen.entriesOf(type).archived = value
+  void screen.loadEntries(type)
 }
 
-// ── Publish ───────────────────────────────────────────────────────────
+// ── Search ───────────────────────────────────────────────────────────
+
+function hitName(hit: CmsTextsSearchHit) {
+  if (hit.kind === 'page') {
+    return { name: pageItems.value.find(page => page.key === hit.title)?.label ?? hit.title ?? '', kind: t('cms.texts.kindPage') }
+  }
+
+  if (hit.kind === 'texts') {
+    return { name: humanize(hit.title ?? ''), kind: t('cms.texts.siteTexts') }
+  }
+
+  const type = 'type' in hit.target ? hit.target.type : ''
+  return { name: hit.title || t('cms.texts.untitled'), kind: typeItems.value.find(item => item.key === type)?.label ?? type }
+}
+
+function openHit(target: CmsTextsTarget, address: string) {
+  screen.query.value = ''
+  select(selectionOf(target), address)
+}
+
+// ── Field discovery (010c-2, C-123) ──────────────────────────────────
+
+const discovery = useAdminDiscovery()
+const scans = ref(new Map<string, CmsDiscoveryState>())
+const scanning = computed(() => discovery.progress.value.running)
+
+async function loadScans() {
+  const list = await discovery.state()
+  scans.value = new Map(list.filter(item => 'page' in item.target).map(item => [(item.target as { page: string }).page, item]))
+}
+
+async function afterScan(run: Promise<unknown>) {
+  await run
+  await Promise.all([screen.loadRegistry(), loadScans()]).catch(() => undefined)
+  void screen.reloadDocument()
+  void screen.loadCounters(openType.value)
+}
+
+const pageScan = computed(() => (selection.value?.view === 'page' ? scans.value.get(selection.value.key) ?? null : null))
+
+function refreshFields() {
+  if (selection.value?.view === 'page') {
+    void afterScan(discovery.scanPage(selection.value.key))
+  }
+}
+
+function retryScans() {
+  void afterScan(Promise.all(discovery.failures.value.map(failure =>
+    'page' in failure.target ? discovery.scanPage(failure.target.page) : discovery.scanType(failure.target.type, { force: true }))))
+}
+
+async function pruneUnconfirmed() {
+  if (selection.value?.view !== 'page') {
+    return
+  }
+
+  try {
+    const removed = await discovery.prune(selection.value.key)
+    toasts.toast(t('cms.texts.discovery.pruned', { count: removed }))
+    await afterScan(Promise.resolve())
+  } catch (cause) {
+    toasts.toast(t(adminErrorKey(cause)), { tone: 'error' })
+  }
+}
+
+type DocumentAction = 'refresh' | 'prune' | 'discard' | 'restore' | 'history'
+
+const documentMenu = computed(() => {
+  const items: { key: DocumentAction, label: string, danger?: boolean }[] = []
+  const current = screen.document.value
+
+  if (current && canEdit.value && !readOnlyReason.value) {
+    if (current.kind === 'texts') {
+      items.push({ key: 'restore', label: t('cms.texts.restore') })
+    }
+
+    if (current.draftUpdatedAt) {
+      items.push({ key: 'discard', label: t('cms.texts.discard'), danger: true })
+    }
+  }
+
+  // Pages and entries keep their history in their editor (no copy of it here).
+  if (current && current.kind !== 'texts' && editorLink.value) {
+    items.push({ key: 'history', label: t('cms.texts.historyInEditor') })
+  }
+
+  if (selection.value?.view === 'page' && canEdit.value) {
+    items.push({ key: 'refresh', label: t('cms.texts.discovery.refresh') })
+
+    if ((pageScan.value?.unconfirmed ?? 0) > 0) {
+      items.push({ key: 'prune', label: t('cms.texts.discovery.prune') })
+    }
+  }
+
+  return items
+})
+
+function onDocumentMenu(key: string) {
+  if (key === 'refresh') {
+    refreshFields()
+  } else if (key === 'prune') {
+    void pruneUnconfirmed()
+  } else if (key === 'discard') {
+    discardOpen.value = true
+  } else if (key === 'restore') {
+    void openRestore()
+  } else if (key === 'history' && editorLink.value) {
+    void navigateTo(editorLink.value)
+  }
+}
+
+// ── Discard / Restore ────────────────────────────────────────────────
+
+const discardOpen = ref(false)
+const discarding = ref(false)
+
+/** Discards the draft of this language of the open document (texts only, C-119). */
+async function discard() {
+  discarding.value = true
+
+  try {
+    const result = await screen.discardOpen()
+
+    if (result?.status === 'discarded') {
+      toasts.toast(t('cms.texts.discarded'), { tone: 'success' })
+    } else if (result?.reason) {
+      toasts.toast(t(`cms.texts.reasons.${result.reason}`), { tone: 'error' })
+    }
+
+    discardOpen.value = false
+  } catch (cause) {
+    if (screen.isUnsavedTexts(cause)) {
+      // Back to the table: the marked text is saved first.
+      discardOpen.value = false
+    }
+
+    toasts.toast(screen.isUnsavedTexts(cause) ? t('cms.texts.unsavedFirst') : t(adminErrorKey(cause)), { tone: 'error' })
+  } finally {
+    discarding.value = false
+  }
+}
+
+const restoreOpen = ref(false)
+const restoring = ref(false)
+const revisions = ref<{ id: string, createdAt: string }[]>([])
+const chosenRevision = ref<string | null>(null)
+/** The group has a draft in this language: Restore replaces it, after a confirmation. */
+const restoreReplaces = computed(() => Boolean(screen.document.value?.draftUpdatedAt))
+const restoreConfirmed = ref(false)
+
+async function openRestore() {
+  chosenRevision.value = null
+  restoreConfirmed.value = false
+  revisions.value = []
+  restoreOpen.value = true
+
+  try {
+    revisions.value = await screen.groupRevisions()
+  } catch (cause) {
+    toasts.toast(t(adminErrorKey(cause)), { tone: 'error' })
+  }
+}
+
+function revisionDate(value: string) {
+  return new Date(value).toLocaleString(adminLocale.value, { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+async function restore() {
+  if (!chosenRevision.value || (restoreReplaces.value && !restoreConfirmed.value)) {
+    return
+  }
+
+  restoring.value = true
+
+  try {
+    await screen.restoreGroup(chosenRevision.value, restoreReplaces.value)
+    restoreOpen.value = false
+    toasts.toast(t('cms.texts.restored'), { tone: 'success' })
+  } catch (cause) {
+    if (screen.isUnsavedTexts(cause)) {
+      restoreOpen.value = false
+    }
+
+    toasts.toast(screen.isUnsavedTexts(cause) ? t('cms.texts.unsavedFirst') : t(adminErrorKey(cause)), { tone: 'error' })
+  } finally {
+    restoring.value = false
+  }
+}
+
+// Leaving Texts: every pending text is saved first; one that failed or is in conflict asks (S-5).
+onBeforeRouteLeave(async (to) => {
+  if (to.path === route.path) {
+    return true
+  }
+
+  const unsaved = await screen.autosave.settle()
+  return unsaved.length === 0 || window.confirm(t('cms.texts.leaveUnsaved'))
+})
+
+onMounted(async () => {
+  await screen.start(openType.value)
+
+  if (canEdit.value) {
+    void afterScan(discovery.scanStale()).catch(() => undefined)
+  }
+
+  scanOpenType(openType.value)
+
+})
+
+/** Opening a type: its patterns, if missing or from another build (010c-2); then its labels again. */
+function scanOpenType(type: string | null) {
+  if (type && typeOf(type)?.route && canEdit.value) {
+    void discovery.scanType(type).then(() => {
+      screen.patterns.delete(type)
+      return screen.loadPatterns(type)
+    }).catch(() => undefined)
+  }
+}
+
+watch(openType, scanOpenType)
+
+// ── Publish ──────────────────────────────────────────────────────────
 
 const publishOpen = ref(false)
 const preparing = ref(false)
 const publishing = ref(false)
-/** Pages ticked in the dialog. */
 const chosen = reactive<Record<string, boolean>>({})
-/** Pages open in Edit Mode when the dialog opened: they cannot be published. */
-const openPages = reactive<Record<string, boolean>>({})
 
-const chosenPages = computed(() => draftPages.value.filter(page => chosen[page.key] && !openPages[page.key]))
+const publishable = computed(() => screen.drafts.value.filter(draft => draft.publishReason === null))
+const blocked = computed(() => screen.drafts.value.filter(draft => draft.publishReason !== null))
+const chosenDrafts = computed(() => publishable.value.filter(draft => chosen[targetKey(draft.target)]))
+
+function draftLabel(draft: CmsTextsDraft) {
+  if (draft.kind === 'texts') {
+    return humanize(draft.label ?? '')
+  }
+
+  if (draft.kind === 'page') {
+    return pageItems.value.find(page => 'page' in draft.target && page.key === draft.target.page)?.label ?? draft.label ?? ''
+  }
+
+  return draft.label ?? t('cms.texts.untitled')
+}
+
+function draftKind(draft: CmsTextsDraft) {
+  return draft.kind === 'entry'
+    ? typeItems.value.find(type => type.key === draft.entryType)?.label ?? draft.entryType
+    : draft.kind === 'page' ? t('cms.texts.kindPage') : t('cms.texts.siteTexts')
+}
 
 /**
- * Opens the dialog once every save has landed: the active field is blurred
- * (it saves), the queue drains, the drafts reload. A failed save stops here,
- * so its text is not left out of a publish without a word.
+ * Opens the dialog once every text is saved: the active field is blurred, the
+ * autosave settles, the drafts reload. A text that failed or is in conflict
+ * stops here, so Publish never goes out without it.
  */
 async function openPublish() {
   preparing.value = true
@@ -293,30 +604,25 @@ async function openPublish() {
       document.activeElement.blur()
     }
 
-    if (!await settle()) {
+    const unsaved = await screen.settle()
+
+    if (unsaved.length > 0) {
       toasts.toast(t('cms.texts.unsaved'), { tone: 'error' })
       return
     }
 
-    const pages = draftPages.value
-
-    if (pages.length === 0) {
+    if (screen.drafts.value.length === 0) {
       toasts.toast(t('cms.texts.nothingToPublish'))
       return
     }
 
-    const open = await Promise.all(pages.map(page => openInEditor(page.key).catch(() => false)))
-
     for (const key of Object.keys(chosen)) {
       Reflect.deleteProperty(chosen, key)
-      Reflect.deleteProperty(openPages, key)
     }
 
-    pages.forEach((page, index) => {
-      openPages[page.key] = open[index]!
-      // Changes from the editor stay unticked: publishing them is a decision.
-      chosen[page.key] = !open[index] && !page.summary.other
-    })
+    for (const draft of publishable.value) {
+      chosen[targetKey(draft.target)] = true
+    }
 
     publishOpen.value = true
   } catch (cause) {
@@ -327,17 +633,27 @@ async function openPublish() {
 }
 
 async function publish() {
-  const pages = chosenPages.value
+  const list = chosenDrafts.value
 
-  if (pages.length === 0) {
+  if (list.length === 0) {
     return
   }
 
   publishing.value = true
 
   try {
-    const { published, skipped } = await publishPages(pages)
+    const results = await screen.publish(list)
+    const published = results.filter(result => result.status === 'published').length
+    const skipped = results
+      .filter(result => result.status === 'skipped')
+      .map(result => draftLabel(list.find(draft => targetKey(draft.target) === targetKey(result.target)) ?? list[0]!))
+
     publishOpen.value = false
+
+    if (screen.refreshFailed.value) {
+      toasts.toast(t('cms.texts.refreshFailed'), { tone: 'error' })
+    }
+
     toasts.toast(skipped.length > 0
       ? t('cms.texts.publishedSkipped', { published, skipped: skipped.join(', ') })
       : t('cms.texts.published', { published, name: languageName(locale.value) }),
@@ -349,64 +665,112 @@ async function publish() {
   }
 }
 
-function pageSummary(page: DraftPage) {
-  if (page.summary.other) {
-    return page.summary.texts > 0
-      ? t('cms.texts.summaryTextsAndOther', { count: page.summary.texts })
-      : t('cms.texts.summaryOther')
-  }
+// ── Translation file (010c-4) ────────────────────────────────────────
 
-  return t('cms.texts.summaryTexts', { count: page.summary.texts })
-}
+const exportOpen = ref(false)
+const importOpen = ref(false)
+/** Languages a file translates into: every language but the original. */
+const translationLanguages = computed(() => languages.value
+  .filter(language => language.code !== defaultLocale.value)
+  .map(language => ({ code: language.code, name: languageName(language.code) })))
+
+const columns = computed(() => translating.value
+  ? 'minmax(8rem, 14rem) minmax(0, 1fr) minmax(0, 1.15fr)'
+  : 'minmax(8rem, 14rem) minmax(0, 1fr)')
+
+const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
 </script>
 
 <template>
   <AdminShell :title="t('cms.shell.nav.texts')">
-    <AdminAlert
-      v-if="error"
-      tone="danger"
-      :title="t(adminErrorKey(error))"
-    />
-
     <div
-      v-else
       class="texts"
+      :style="{ '--texts-columns': columns }"
     >
-      <div class="texts__bar">
-        <div class="texts__language">
-          <AdminSelect
-            v-model="locale"
-            :options="languageOptions"
-            :label="t('cms.texts.language')"
-            label-placement="inline"
-          />
-        </div>
-        <AdminSwitch
-          v-if="translating"
-          v-model="onlyMissing"
-          :label="t('cms.texts.onlyMissing')"
+      <div class="texts__toolbar">
+        <AdminSelect
+          v-model="locale"
+          class="texts__language"
+          :options="languageOptions"
+          :label="t('cms.texts.language')"
+          label-placement="hidden"
+          size="sm"
         />
-        <span class="texts__spacer" />
+        <div class="texts__search">
+          <AdminInput
+            v-model="screen.query.value"
+            :label="t('cms.texts.searchPlaceholder')"
+            hide-label
+            size="sm"
+            type="search"
+            :placeholder="t('cms.texts.searchPlaceholder')"
+            @keydown.esc="screen.query.value = ''"
+          >
+            <template #leading>
+              <Icon
+                name="lucide:search"
+                aria-hidden="true"
+              />
+            </template>
+          </AdminInput>
+        </div>
+        <template v-if="canEdit && translationLanguages.length > 0">
+          <AdminButton
+            variant="secondary"
+            size="sm"
+            @click="exportOpen = true"
+          >
+            <Icon
+              name="lucide:download"
+              aria-hidden="true"
+            />
+            {{ t('cms.texts.file.export') }}
+          </AdminButton>
+          <AdminButton
+            variant="secondary"
+            size="sm"
+            @click="importOpen = true"
+          >
+            <Icon
+              name="lucide:upload"
+              aria-hidden="true"
+            />
+            {{ t('cms.texts.file.import') }}
+          </AdminButton>
+        </template>
         <AdminButton
           v-if="canPublish"
           variant="primary"
-          size="md"
-          :disabled="draftPages.length === 0 && pending === 0"
+          size="sm"
+          :disabled="screen.drafts.value.length === 0 && screen.saveState.value === 'saved'"
           :loading="preparing"
-          :title="draftPages.length === 0 ? t('cms.texts.nothingToPublish') : undefined"
           @click="openPublish"
         >
-          {{ translating
-            ? t('cms.texts.publish', { count: draftPages.length })
-            : t('cms.texts.publishChanges', { count: draftPages.length }) }}
+          {{ t('cms.texts.publishChanges', { count: screen.drafts.value.length }) }}
         </AdminButton>
       </div>
 
-      <p class="texts__hint">
-        {{ translating
-          ? t('cms.texts.translatingHint', { name: languageName(defaultLocale) })
-          : t('cms.texts.originalHint') }}
-      </p>
+      <AdminAlert
+        v-if="screen.startError.value"
+        tone="danger"
+        :title="t(adminErrorKey(screen.startError.value))"
+      >
+        <template #action>
+          <button
+            type="button"
+            class="texts__link"
+            @click="screen.start(openType)"
+          >
+            {{ t('cms.texts.retry') }}
+          </button>
+        </template>
+      </AdminAlert>
+
+      <AdminAlert
+        v-if="screen.schema.value === 'unavailable' || screen.schema.value === 'stale' || discovery.staleBuild.value"
+        tone="warning"
+        :title="screen.schema.value === 'stale' || discovery.staleBuild.value ? t('cms.texts.schemaStale') : t('cms.texts.schemaUnavailable')"
+      />
 
       <div class="texts__layout">
         <nav
@@ -416,193 +780,377 @@ function pageSummary(page: DraftPage) {
           <p class="texts-nav__title">
             {{ t('cms.texts.pages') }}
           </p>
-          <p
-            v-if="pageGroups.length === 0"
-            class="texts-nav__empty"
-          >
-            {{ t('cms.texts.noPages') }}
-          </p>
           <button
-            v-for="group in pageGroups"
-            :key="group.id"
+            v-for="item in pageItems"
+            :key="item.key"
             type="button"
             class="texts-nav__item"
-            :aria-current="selected?.id === group.id ? 'true' : undefined"
-            @click="selectedId = group.id"
+            :aria-current="selection?.view === 'page' && selection.key === item.key ? 'true' : undefined"
+            @click="select({ view: 'page', key: item.key })"
           >
-            <span class="texts-nav__name">
-              {{ group.title }}
-              <span
-                v-if="group.subtitle"
-                class="texts-nav__path"
-              >{{ group.subtitle }}</span>
-            </span>
+            <span class="texts-nav__name">{{ item.label }}</span>
             <span
-              v-if="translating && group.missing > 0"
               class="texts-nav__count"
-              :title="t('cms.texts.missingCount', { count: group.missing })"
-            >{{ group.missing }}</span>
+              :class="{ 'texts-nav__count--open': counterOpen('page', item.key) }"
+            >{{ counterText('page', item.key) }}</span>
           </button>
 
           <p class="texts-nav__title">
             {{ t('cms.texts.siteTexts') }}
           </p>
-          <p
-            v-if="textGroups.length === 0"
-            class="texts-nav__empty"
-          >
-            {{ t('cms.texts.noSiteTexts') }}
-          </p>
           <button
-            v-for="group in textGroups"
-            :key="group.id"
+            v-for="item in groupItems"
+            :key="item.key"
             type="button"
             class="texts-nav__item"
-            :aria-current="selected?.id === group.id ? 'true' : undefined"
-            @click="selectedId = group.id"
+            :aria-current="selection?.view === 'texts' && selection.key === item.key ? 'true' : undefined"
+            @click="select({ view: 'texts', key: item.key })"
           >
-            <span class="texts-nav__name">{{ group.title }}</span>
+            <span class="texts-nav__name">{{ item.label }}</span>
             <span
-              v-if="translating && group.missing > 0"
               class="texts-nav__count"
-            >{{ group.missing }}</span>
+              :class="{ 'texts-nav__count--open': counterOpen('texts', item.key) }"
+            >{{ counterText('texts', item.key) }}</span>
           </button>
+
+          <template v-if="typeItems.length > 0">
+            <p class="texts-nav__title">
+              {{ t('cms.texts.collections') }}
+            </p>
+            <button
+              v-for="item in typeItems"
+              :key="item.key"
+              type="button"
+              class="texts-nav__item"
+              :aria-current="openType === item.key ? 'true' : undefined"
+              @click="select({ view: 'type', type: item.key })"
+            >
+              <span class="texts-nav__name">{{ item.label }}</span>
+              <span
+                class="texts-nav__count"
+                :class="{ 'texts-nav__count--open': counterOpen('type', item.key) }"
+              >{{ counterText('type', item.key) }}</span>
+            </button>
+          </template>
+
+          <p
+            v-if="scanning || discovery.failures.value.length > 0"
+            class="texts-nav__discovery"
+            role="status"
+          >
+            <template v-if="scanning">
+              {{ t('cms.texts.discovery.progress', { done: discovery.progress.value.done, total: discovery.progress.value.total }) }}
+            </template>
+            <template v-else>
+              {{ t('cms.texts.discovery.failed', { count: discovery.failures.value.length }) }}
+              <button
+                type="button"
+                class="texts__link"
+                @click="retryScans"
+              >
+                {{ t('cms.texts.discovery.retry') }}
+              </button>
+            </template>
+          </p>
         </nav>
 
-        <section
-          class="settings-card texts-table"
-          :aria-label="selected?.title"
-        >
-          <p
-            v-if="!selected"
-            class="texts-table__empty"
-          >
-            {{ t('cms.texts.empty') }}
-          </p>
-          <p
-            v-else-if="rows.length === 0"
-            class="texts-table__empty"
-          >
-            {{ onlyMissing ? t('cms.texts.allTranslated') : t('cms.texts.empty') }}
-          </p>
+        <main class="texts__main">
+          <AdminTextsSearch
+            v-if="screen.searchActive.value"
+            :hits="screen.hits.value"
+            :total="screen.hitsTotal.value"
+            :loading="screen.searching.value"
+            :error="screen.searchError.value"
+            :translating="translating"
+            :query="screen.query.value"
+            :document-name="hitName"
+            @open="openHit"
+            @more="screen.loadMoreHits"
+            @retry="screen.retrySearch"
+          />
 
-          <template
-            v-for="{ row, header } in sectioned"
-            :key="row.id"
-          >
-            <h3
-              v-if="header"
-              class="text-section"
+          <AdminAlert
+            v-else-if="selection && selection.view !== 'page' && screen.schemaBlocked.value"
+            tone="warning"
+            :title="screen.schema.value === 'stale' ? t('cms.texts.schemaBlockedStale') : t('cms.texts.schemaBlocked')"
+          />
+
+          <template v-else-if="selection?.view === 'type'">
+            <header class="texts-doc__head">
+              <h2 class="texts-doc__title">
+                {{ documentTitle }}
+              </h2>
+            </header>
+            <AdminTextsEntries
+              :rows="screen.entriesOf(selection.type).rows"
+              :total="screen.entriesOf(selection.type).total"
+              :loading="screen.entriesOf(selection.type).loading"
+              :error="screen.entriesOf(selection.type).error"
+              :translating="translating"
+              :search="screen.entriesOf(selection.type).search"
+              :archived="screen.entriesOf(selection.type).archived"
+              @update:search="searchEntries(selection.type, $event)"
+              @update:archived="toggleArchived(selection.type, $event)"
+              @more="screen.loadEntries(selection.type, true)"
+              @retry="screen.loadEntries(selection.type)"
+              @open="select({ view: 'entry', type: selection.type, id: $event })"
+            />
+          </template>
+
+          <template v-else-if="selection">
+            <button
+              v-if="selection.view === 'entry'"
+              type="button"
+              class="texts__link texts__back"
+              @click="select({ view: 'type', type: selection.type })"
             >
-              {{ header }}
-            </h3>
+              <Icon
+                name="lucide:arrow-left"
+                aria-hidden="true"
+              />
+              {{ typeItems.find(item => item.key === openType)?.label }}
+            </button>
+
+            <header class="texts-doc__head">
+              <div class="texts-doc__heading">
+                <h2 class="texts-doc__title">
+                  {{ documentTitle }}
+                </h2>
+                <span
+                  class="texts-doc__save"
+                  :class="`texts-doc__save--${screen.saveState.value}`"
+                  role="status"
+                >
+                  <Icon
+                    :name="screen.saveState.value === 'saved' ? 'lucide:circle-check' : screen.saveState.value === 'saving' ? 'lucide:loader' : 'lucide:circle-alert'"
+                    aria-hidden="true"
+                  />
+                  {{ t(`cms.texts.saveState.${screen.saveState.value}`) }}
+                  <button
+                    v-if="screen.saveState.value === 'error'"
+                    type="button"
+                    class="texts__link"
+                    @click="screen.retryFailed"
+                  >
+                    {{ t('cms.texts.retry') }}
+                  </button>
+                </span>
+              </div>
+              <div class="texts-doc__tools">
+                <AdminMenu
+                  v-if="documentMenu.length > 0"
+                  :label="t('cms.texts.documentMenu')"
+                  :items="documentMenu"
+                  @select="onDocumentMenu"
+                />
+                <a
+                  v-if="editorLink"
+                  :href="editorLink"
+                  class="texts__link"
+                >
+                  <Icon
+                    name="lucide:square-arrow-out-up-right"
+                    aria-hidden="true"
+                  />
+                  {{ t('cms.texts.editMode') }}
+                </a>
+              </div>
+            </header>
+
+            <div class="texts-doc__meta">
+              <span class="texts-doc__progress">
+                {{ translating
+                  ? t('cms.texts.progressLine', { translated: formatCount(progress.translated), total: formatCount(progress.total) })
+                  : t('cms.texts.countLine', { count: formatCount(progress.all) }) }}
+              </span>
+              <AdminCheckbox
+                v-if="translating"
+                v-model="onlyUntranslated"
+                :label="t('cms.texts.untranslatedOnly')"
+              />
+            </div>
+
+            <p
+              v-if="pageScan?.error"
+              class="texts-doc__note"
+            >
+              {{ t('cms.texts.discovery.pageFailed', { reason: t(`cms.texts.discovery.reasons.${pageScan.error}`) }) }}
+            </p>
+            <p
+              v-if="(pageScan?.unconfirmed ?? 0) > 0"
+              class="texts-doc__note"
+            >
+              {{ t('cms.texts.discovery.unconfirmed', { count: pageScan?.unconfirmed ?? 0 }) }}
+            </p>
+            <p
+              v-if="readOnlyReason"
+              class="texts-doc__note texts-doc__note--warning"
+            >
+              {{ readOnlyReason }}
+            </p>
+
+            <AdminAlert
+              v-if="screen.documentError.value"
+              tone="danger"
+              :title="t(adminErrorKey(screen.documentError.value))"
+            />
+
             <div
-              class="text-row"
-              :class="{ 'text-row--missing': row.missing }"
+              v-else
+              ref="table"
+              class="texts-table"
+              role="table"
+              :aria-busy="screen.documentLoading.value || undefined"
             >
               <div
-                class="text-row__head"
-                :title="rowCode(row)"
+                class="texts-table__head"
+                role="row"
               >
-                <span class="text-row__label">{{ rowLabel(row) }}</span>
+                <span role="columnheader">{{ t('cms.texts.fieldColumn') }}</span>
+                <span
+                  v-if="translating"
+                  role="columnheader"
+                >{{ languageName(defaultLocale) }}</span>
+                <span role="columnheader">{{ translating ? languageName(locale) : t('cms.texts.textColumn') }}</span>
               </div>
+
+              <template
+                v-for="row in shownRows"
+                :key="rowKey(row)"
+              >
+                <div
+                  v-if="row.sectionStart"
+                  class="texts-table__section"
+                  role="row"
+                >
+                  {{ row.sectionStart }}
+                </div>
+                <AdminTextsRow
+                  role="row"
+                  :data-address="row.unit.address"
+                  :unit="row.unit"
+                  :meta="row.meta"
+                  :name="rowName(row)"
+                  :sub="rowSub(row)"
+                  :translating="translating"
+                  :value="screen.valueOf(row.unit)"
+                  :state="screen.stateOf(row.unit)"
+                  :disabled="fieldsDisabled"
+                  @change="screen.change(row.unit, $event)"
+                  @flush="screen.flush(row.unit)"
+                  @accept="screen.autosave.accept(rowKey(row))"
+                  @overwrite="screen.autosave.overwrite(rowKey(row))"
+                />
+              </template>
 
               <p
-                v-if="translating"
-                class="text-row__original"
-                :lang="defaultLocale"
+                v-if="!screen.documentLoading.value && shownRows.length === 0"
+                class="texts-table__empty"
               >
-                {{ row.original || '—' }}
+                {{ onlyUntranslated && rows.length > 0
+                  ? t('cms.texts.allTranslated')
+                  : selection.view === 'page' && scanning ? t('cms.texts.discovery.scanning') : t('cms.texts.noTexts') }}
               </p>
-
-              <div class="text-row__value">
-                <textarea
-                  v-if="editable(row)"
-                  class="text-row__input"
-                  rows="1"
-                  :lang="locale"
-                  :value="valueOf(row)"
-                  :placeholder="placeholderOf(row)"
-                  :aria-label="t('cms.texts.valueFor', { name: rowLabel(row) })"
-                  @input="edits[row.id] = ($event.target as HTMLTextAreaElement).value"
-                  @blur="save(row)"
-                  @keydown.enter.exact.prevent="($event.target as HTMLTextAreaElement).blur()"
-                />
-                <p
-                  v-else-if="row.source === 'page' && translating && !row.translatable"
-                  class="text-row__note"
-                >
-                  {{ t('cms.texts.saveBaseFirst', { name: languageName(defaultLocale) }) }}
-                </p>
-                <p
-                  v-else-if="row.source === 'page' && row.rich"
-                  class="text-row__readonly"
-                >
-                  {{ (translating ? row.translation : row.original) || t('cms.texts.richInEditor') }}
-                </p>
-                <p
-                  v-else
-                  class="text-row__readonly"
-                >
-                  {{ valueOf(row) || placeholderOf(row) || '—' }}
-                </p>
-
-                <span
-                  class="text-row__status"
-                  aria-live="polite"
-                >
-                  <Icon
-                    v-if="status[row.id] === 'saved'"
-                    name="lucide:check"
-                    :title="savedLabel(row)"
-                    :aria-label="savedLabel(row)"
-                  />
-                  <Icon
-                    v-else-if="status[row.id] === 'saving'"
-                    name="lucide:loader"
-                    class="text-row__spin"
-                    :aria-label="t('cms.texts.saving')"
-                  />
-                  <Icon
-                    v-else-if="status[row.id] === 'error'"
-                    name="lucide:circle-alert"
-                    class="text-row__error"
-                    :title="t('cms.texts.notSaved')"
-                    :aria-label="t('cms.texts.notSaved')"
-                  />
-                </span>
-
-                <button
-                  v-if="resettable(row)"
-                  type="button"
-                  class="text-row__link"
-                  :title="t('cms.texts.resetToCode')"
-                  :aria-label="t('cms.texts.resetToCode')"
-                  @click="revert(row)"
-                >
-                  <Icon
-                    name="lucide:rotate-ccw"
-                    aria-hidden="true"
-                  />
-                </button>
-                <NuxtLink
-                  v-if="row.source === 'page' && editorLink(row)"
-                  :to="editorLink(row)!"
-                  class="text-row__link"
-                  :title="t('cms.texts.openInEditor')"
-                  :aria-label="t('cms.texts.openInEditorFor', { name: rowLabel(row) })"
-                >
-                  <Icon
-                    name="lucide:arrow-up-right"
-                    aria-hidden="true"
-                  />
-                </NuxtLink>
-              </div>
             </div>
+
+            <p class="texts__hint">
+              {{ t('cms.texts.autosaveHint') }}
+            </p>
           </template>
-        </section>
+        </main>
       </div>
     </div>
+
+    <ExportDialog
+      v-if="exportOpen"
+      v-model:open="exportOpen"
+      :languages="translationLanguages"
+      :original-name="languageName(defaultLocale)"
+      :initial-locale="translating ? locale : null"
+      :pages="pageItems"
+      :groups="groupItems"
+      :types="typeItems"
+      :screen="screen"
+      :discovery="discovery"
+    />
+    <ImportDialog
+      v-if="importOpen"
+      v-model:open="importOpen"
+      :languages="translationLanguages"
+      :screen="screen"
+      :discovery="discovery"
+    />
+
+    <AdminDialog
+      v-model:open="discardOpen"
+      :title="t('cms.texts.discardTitle', { name: documentTitle, language: languageName(locale) })"
+    >
+      <p class="texts-dialog__text">
+        {{ t('cms.texts.discardText') }}
+      </p>
+      <template #footer>
+        <AdminButton
+          variant="secondary"
+          size="md"
+          @click="discardOpen = false"
+        >
+          {{ t('cms.common.cancel') }}
+        </AdminButton>
+        <AdminButton
+          variant="destructive"
+          size="md"
+          :loading="discarding"
+          @click="discard"
+        >
+          {{ t('cms.texts.discard') }}
+        </AdminButton>
+      </template>
+    </AdminDialog>
+
+    <AdminDialog
+      v-model:open="restoreOpen"
+      :title="t('cms.texts.restoreTitle', { name: documentTitle, language: languageName(locale) })"
+    >
+      <p class="texts-dialog__text">
+        {{ t('cms.texts.restoreText') }}
+      </p>
+      <p
+        v-if="revisions.length === 0"
+        class="texts-dialog__text"
+      >
+        {{ t('cms.texts.noRevisions') }}
+      </p>
+      <AdminRadioGroup
+        v-else
+        v-model="chosenRevision"
+        :label="t('cms.texts.restoreChoose')"
+        :options="revisions.map(revision => ({ value: revision.id, label: revisionDate(revision.createdAt) }))"
+      />
+      <AdminCheckbox
+        v-if="restoreReplaces && revisions.length > 0"
+        v-model="restoreConfirmed"
+        class="texts-dialog__confirm"
+        :label="t('cms.texts.restoreReplaces')"
+      />
+      <template #footer>
+        <AdminButton
+          variant="secondary"
+          size="md"
+          @click="restoreOpen = false"
+        >
+          {{ t('cms.common.cancel') }}
+        </AdminButton>
+        <AdminButton
+          variant="primary"
+          size="md"
+          :disabled="!chosenRevision || (restoreReplaces && !restoreConfirmed)"
+          :loading="restoring"
+          @click="restore"
+        >
+          {{ t('cms.texts.restoreToDraft') }}
+        </AdminButton>
+      </template>
+    </AdminDialog>
 
     <AdminDialog
       v-model:open="publishOpen"
@@ -612,36 +1160,42 @@ function pageSummary(page: DraftPage) {
     >
       <ul class="publish-list">
         <li
-          v-for="page in draftPages"
-          :key="page.key"
+          v-for="draft in publishable"
+          :key="targetKey(draft.target)"
           class="publish-list__item"
-          :class="{ 'publish-list__item--off': openPages[page.key] }"
         >
           <label class="publish-list__choice">
             <input
-              v-model="chosen[page.key]"
+              v-model="chosen[targetKey(draft.target)]"
               type="checkbox"
-              :disabled="openPages[page.key]"
             >
             <span class="publish-list__name">
-              {{ page.key }}
-              <span
-                v-if="page.editPath"
-                class="publish-list__path"
-              >{{ page.editPath }}</span>
+              {{ draftLabel(draft) }}
+              <span class="publish-list__path">{{ draftKind(draft) }}</span>
             </span>
           </label>
-          <span
-            class="publish-list__summary"
-            :class="{ 'publish-list__summary--other': page.summary.other && !openPages[page.key] }"
-            :title="openPages[page.key]
-              ? t('cms.texts.openInEditorHint')
-              : page.summary.other ? t('cms.texts.summaryOtherHint') : undefined"
-          >
-            {{ openPages[page.key] ? t('cms.texts.openInEditorNow') : pageSummary(page) }}
-          </span>
         </li>
       </ul>
+      <template v-if="blocked.length > 0">
+        <p class="publish-list__title">
+          {{ t('cms.texts.blockedTitle') }}
+        </p>
+        <ul class="publish-list">
+          <li
+            v-for="draft in blocked"
+            :key="targetKey(draft.target)"
+            class="publish-list__item publish-list__item--off"
+          >
+            <span class="publish-list__name">
+              {{ draftLabel(draft) }}
+              <span class="publish-list__path">{{ draftKind(draft) }}</span>
+            </span>
+            <span class="publish-list__summary publish-list__summary--other">
+              {{ t(`cms.texts.reasons.${draft.publishReason}`) }}
+            </span>
+          </li>
+        </ul>
+      </template>
       <template #footer>
         <AdminButton
           variant="secondary"
@@ -653,11 +1207,11 @@ function pageSummary(page: DraftPage) {
         <AdminButton
           variant="primary"
           size="md"
-          :disabled="chosenPages.length === 0"
+          :disabled="chosenDrafts.length === 0"
           :loading="publishing"
           @click="publish"
         >
-          {{ t('cms.texts.publishChosen', { count: chosenPages.length }) }}
+          {{ t('cms.texts.publishChosen', { count: chosenDrafts.length }) }}
         </AdminButton>
       </template>
     </AdminDialog>
@@ -667,61 +1221,87 @@ function pageSummary(page: DraftPage) {
 <style scoped>
 .texts {
   display: grid;
-  gap: var(--cms-space-4);
+  gap: var(--cms-space-3);
 }
 
-.texts__bar {
+.texts__toolbar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--cms-space-4);
+  gap: var(--cms-space-2);
+  padding-bottom: var(--cms-space-3);
+  border-bottom: var(--cms-border-width) solid var(--cms-border);
 }
 
 .texts__language {
-  min-width: 16rem;
+  flex: none;
+  width: 11rem;
 }
 
-.texts__spacer {
+.texts__search {
   flex: 1;
+  min-width: 0;
+}
+
+.texts__layout {
+  display: grid;
+  grid-template-columns: 13rem minmax(0, 1fr);
+  gap: var(--cms-space-5);
+  align-items: start;
+}
+
+.texts__main {
+  display: grid;
+  gap: var(--cms-space-2);
+  min-width: 0;
+}
+
+.texts__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--cms-primary);
+  font: inherit;
+  font-size: var(--cms-type-body-small-size);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.texts__link:hover {
+  text-decoration: underline;
+}
+
+.texts__back {
+  justify-self: start;
 }
 
 .texts__hint {
   margin: 0;
   color: var(--cms-text-secondary);
-  font-size: var(--cms-type-body-small-size);
-}
-
-.texts__layout {
-  display: grid;
-  grid-template-columns: 15rem minmax(0, 1fr);
-  align-items: start;
-  gap: var(--cms-space-6);
+  font-size: var(--cms-type-helper-size);
 }
 
 .texts-nav {
   position: sticky;
-  top: var(--cms-space-6);
+  top: 0;
   display: grid;
-  gap: 2px;
-  padding: var(--cms-space-2);
-  border: var(--cms-border-width) solid var(--cms-border);
-  border-radius: var(--cms-radius-lg);
-  background: var(--cms-card);
+  gap: 1px;
 }
 
 .texts-nav__title {
-  margin: var(--cms-space-2) var(--cms-space-2) var(--cms-space-1);
-  color: var(--cms-text-secondary);
-  font-size: var(--cms-type-label-small-size);
+  margin: var(--cms-space-3) 0 var(--cms-space-1);
+  padding: 0 var(--cms-space-2);
+  color: var(--cms-text-tertiary);
+  font-size: var(--cms-type-micro-size);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
-.texts-nav__empty {
-  margin: 0 var(--cms-space-2) var(--cms-space-2);
-  color: var(--cms-text-tertiary);
-  font-size: var(--cms-type-helper-size);
+.texts-nav__title:first-child {
+  margin-top: 0;
 }
 
 .texts-nav__item {
@@ -729,11 +1309,10 @@ function pageSummary(page: DraftPage) {
   align-items: center;
   justify-content: space-between;
   gap: var(--cms-space-2);
-  min-height: var(--cms-control-md);
-  padding: var(--cms-space-1) var(--cms-space-2);
+  padding: 5px var(--cms-space-2);
   border: 0;
   border-radius: var(--cms-radius-sm);
-  background: transparent;
+  background: none;
   color: var(--cms-foreground);
   font: inherit;
   font-size: var(--cms-type-body-small-size);
@@ -745,206 +1324,152 @@ function pageSummary(page: DraftPage) {
   background: var(--cms-surface-hover);
 }
 
-.texts-nav__item[aria-current="true"] {
+.texts-nav__item[aria-current='true'] {
   background: var(--cms-surface-selected);
-  color: var(--cms-primary);
-}
-
-.texts-nav__item:focus-visible {
-  outline: none;
-  box-shadow: var(--cms-focus-ring);
+  font-weight: 600;
 }
 
 .texts-nav__name {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.texts-nav__path {
-  color: var(--cms-text-secondary);
-  font-size: var(--cms-type-helper-size);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .texts-nav__count {
   flex: none;
-  min-width: 1.5rem;
-  padding: 0 var(--cms-space-1);
-  border-radius: var(--cms-radius-full);
-  background: var(--cms-info-subtle);
-  color: var(--cms-info-text);
-  font-size: var(--cms-type-label-small-size);
+  color: var(--cms-text-secondary);
+  font-size: var(--cms-type-helper-size);
+  font-variant-numeric: tabular-nums;
+}
+
+.texts-nav__count--open {
+  color: var(--cms-foreground);
+}
+
+.texts-nav__discovery {
+  margin: var(--cms-space-3) 0 0;
+  padding: 0 var(--cms-space-2);
+  color: var(--cms-text-secondary);
+  font-size: var(--cms-type-helper-size);
+}
+
+.texts-doc__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cms-space-3);
+}
+
+.texts-doc__title {
+  margin: 0;
+  font-size: var(--cms-type-h3-size, 1.125rem);
   font-weight: 600;
-  text-align: center;
+  line-height: 1.3;
+}
+
+.texts-doc__tools {
+  display: flex;
+  align-items: center;
+  gap: var(--cms-space-3);
+}
+
+.texts-doc__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cms-space-2) var(--cms-space-5);
+  color: var(--cms-text-secondary);
+  font-size: var(--cms-type-body-small-size);
+}
+
+.texts-doc__heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--cms-space-1) var(--cms-space-3);
+  min-width: 0;
+}
+
+.texts-doc__save {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--cms-text-secondary);
+  font-size: var(--cms-type-body-small-size);
+}
+
+.texts-doc__progress {
+  font-variant-numeric: tabular-nums;
+}
+
+.texts-dialog__text {
+  margin: 0 0 var(--cms-space-3);
+  color: var(--cms-text-secondary);
+  font-size: var(--cms-type-body-small-size);
+}
+
+.texts-dialog__confirm {
+  margin-top: var(--cms-space-3);
+}
+
+.texts-doc__save--saved {
+  color: var(--cms-success-text);
+}
+
+.texts-doc__save--error,
+.texts-doc__save--conflict {
+  color: var(--cms-destructive-text);
+}
+
+.texts-doc__note {
+  margin: 0;
+  color: var(--cms-text-secondary);
+  font-size: var(--cms-type-helper-size);
+}
+
+.texts-doc__note--warning {
+  color: var(--cms-warning);
 }
 
 .texts-table {
-  gap: 0;
-  padding: var(--cms-space-2) var(--cms-space-4);
+  border: var(--cms-border-width) solid var(--cms-border);
+  border-radius: var(--cms-radius-sm);
+  background: var(--cms-card);
+}
+
+.texts-table__head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  border-radius: var(--cms-radius-sm) var(--cms-radius-sm) 0 0;
+  background: var(--cms-card);
+  box-shadow: 0 var(--cms-border-width) 0 var(--cms-border-subtle);
+  display: grid;
+  grid-template-columns: var(--texts-columns);
+  gap: var(--cms-space-4);
+  padding: var(--cms-space-2) var(--cms-space-3);
+  color: var(--cms-text-secondary);
+  font-size: var(--cms-type-label-size);
+  font-weight: var(--cms-type-label-weight);
+}
+
+.texts-table__section {
+  padding: 6px var(--cms-space-3);
+  border-top: var(--cms-border-width) solid var(--cms-border);
+  background: var(--cms-surface-secondary);
+  color: var(--cms-text-secondary);
+  font-size: var(--cms-type-micro-size);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .texts-table__empty {
   margin: 0;
-  padding: var(--cms-space-6) 0;
-  color: var(--cms-text-secondary);
-  text-align: center;
-}
-
-.text-row {
-  display: grid;
-  grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr) minmax(0, 1fr);
-  align-items: start;
-  gap: var(--cms-space-4);
-  padding: var(--cms-space-3) 0;
-}
-
-.text-row + .text-row {
+  padding: var(--cms-space-4) var(--cms-space-3);
   border-top: var(--cms-border-width) solid var(--cms-border-subtle);
-}
-
-/* A block of the page: its heading, so the list reads like the page. */
-.text-section {
-  margin: var(--cms-space-4) 0 0;
-  padding: var(--cms-space-2) 0;
-  border-bottom: var(--cms-border-width) solid var(--cms-border);
-  color: var(--cms-foreground);
-  font-size: var(--cms-type-label-large-size);
-  font-weight: 600;
-}
-
-.text-section:first-child {
-  margin-top: 0;
-}
-
-/* The default language has no original column. */
-.texts-table:not(:has(.text-row__original)) .text-row {
-  grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr);
-}
-
-.text-row__head {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  padding-top: var(--cms-space-1);
-}
-
-.text-row__label {
-  font-size: var(--cms-type-body-small-size);
-  font-weight: var(--cms-type-label-weight);
-  overflow-wrap: anywhere;
-}
-
-.text-row__original,
-.text-row__readonly,
-.text-row__note {
-  margin: 0;
-  padding-top: var(--cms-space-1);
-  font-size: var(--cms-type-body-small-size);
-  overflow-wrap: anywhere;
-}
-
-.text-row__original,
-.text-row__readonly {
   color: var(--cms-text-secondary);
-}
-
-.text-row__note {
-  color: var(--cms-info-text);
-}
-
-.text-row__value {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--cms-space-2);
-  min-width: 0;
-}
-
-.text-row__value > p {
-  flex: 1;
-}
-
-.text-row__input {
-  flex: 1;
-  min-width: 0;
-  min-height: var(--cms-control-md);
-  padding: var(--cms-space-2) var(--cms-space-3);
-  border: var(--cms-border-width) solid var(--cms-border);
-  border-radius: var(--cms-radius-sm);
-  background: var(--cms-card);
-  color: var(--cms-foreground);
-  font: inherit;
   font-size: var(--cms-type-body-small-size);
-  line-height: var(--cms-type-body-small-line);
-  resize: none;
-  field-sizing: content;
-}
-
-.text-row__input::placeholder {
-  color: var(--cms-text-tertiary);
-}
-
-.text-row__input:focus-visible {
-  outline: none;
-  border-color: var(--cms-ring);
-  box-shadow: var(--cms-focus-ring-field);
-}
-
-.text-row--missing .text-row__input {
-  border-style: dashed;
-  border-color: var(--cms-info-text);
-}
-
-.text-row__status {
-  display: inline-flex;
-  flex: none;
-  width: 1rem;
-  padding-top: var(--cms-space-2);
-  color: var(--cms-success-text);
-}
-
-.text-row__error {
-  color: var(--cms-destructive-text);
-}
-
-.text-row__spin {
-  color: var(--cms-text-secondary);
-  animation: text-row-spin 900ms linear infinite;
-}
-
-@keyframes text-row-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .text-row__spin {
-    animation: none;
-  }
-}
-
-.text-row__link {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: var(--cms-control-md);
-  height: var(--cms-control-md);
-  border: 0;
-  border-radius: var(--cms-radius-sm);
-  background: transparent;
-  color: var(--cms-text-secondary);
-  cursor: pointer;
-}
-
-.text-row__link:hover {
-  background: var(--cms-surface-hover);
-  color: var(--cms-primary);
-}
-
-.text-row__link:focus-visible {
-  outline: none;
-  box-shadow: var(--cms-focus-ring);
 }
 
 .publish-list {
@@ -953,6 +1478,11 @@ function pageSummary(page: DraftPage) {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.publish-list__title {
+  margin: var(--cms-space-4) 0 var(--cms-space-2);
+  color: var(--cms-text-secondary);
 }
 
 .publish-list__item {
@@ -1014,10 +1544,8 @@ function pageSummary(page: DraftPage) {
     position: static;
   }
 
-  .text-row,
-  .texts-table:not(:has(.text-row__original)) .text-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--cms-space-2);
+  .texts {
+    --texts-columns: minmax(0, 1fr) !important;
   }
 }
 </style>

@@ -178,7 +178,7 @@ from public.cms_pages where key = 'media-fixture';
 
 -- One language, the bootstrap one: the fixture locale is the default (010).
 delete from public.cms_site_settings_translations;
-delete from public.cms_site_texts;
+delete from public.cms_text_groups;
 delete from public.cms_languages;
 
 update public.cms_site_settings set logo_media_id = current_setting('cms_test.media')::uuid;

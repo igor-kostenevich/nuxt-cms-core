@@ -27,7 +27,7 @@ values
 delete from public.cms_activity;
 delete from public.cms_form_submissions;
 delete from public.cms_forms;
-delete from public.cms_site_texts;
+delete from public.cms_text_groups;
 delete from public.cms_site_settings_translations;
 delete from public.cms_page_locks where page_id is not null;
 delete from public.cms_languages;
@@ -209,6 +209,34 @@ select set_config('cms_test.token', public.cms_page_lock_acquire('activity-fixtu
 select public.cms_page_lock_release('activity-fixture', current_setting('cms_test.token')::uuid);
 
 reset role;
+-- 010c-1: publishing from the Texts screen takes drafts that changed texts
+-- only, so the pages register `title` as Edit Mode would.
+insert into public.cms_page_fields (page_id, address, kind)
+  select p.id, 'title', 'text' from public.cms_pages p where p.key in ('activity-fixture', 'activity-second');
+
+-- 010c-1: cms_language_publish is replaced by cms_texts_publish. The schema
+-- row a write relies on, and the old result shape for the checks below.
+reset role;
+insert into public.cms_schema (id, spec, hash, build_id, built_at)
+  values (1, '{"types": {}, "texts": []}', repeat('a', 64), 'pgtap', now())
+  on conflict (id) do update set spec = excluded.spec, hash = excluded.hash;
+
+create function pg_temp.publish(page_locale text, pages jsonb)
+returns table (published integer, skipped integer, skipped_keys text[])
+language sql
+as $f$
+  select count(*) filter (where r.status = 'published')::integer,
+         count(*) filter (where r.status = 'skipped')::integer,
+         coalesce(array_agg(r.target ->> 'page') filter (where r.status = 'skipped'), '{}')
+    from public.cms_texts_publish(
+      page_locale,
+      (select coalesce(jsonb_agg(jsonb_build_object('target', jsonb_build_object('page', p ->> 'key'), 'draftUpdatedAt', p -> 'draftUpdatedAt')), '[]')
+         from jsonb_array_elements(pages) p),
+      (select s.hash from public.cms_schema s)
+    ) r
+$f$;
+
+grant execute on function pg_temp.publish(text, jsonb) to authenticated;
 select set_config('cms_test.pages', (
   select jsonb_agg(jsonb_build_object('key', p.key, 'draftUpdatedAt', d.updated_at))::text
     from public.cms_page_draft d
@@ -218,7 +246,7 @@ select set_config('cms_test.pages', (
 select pg_temp.as_user('00000000-0000-4000-8000-000000012001');
 
 select results_eq(
-  $$ select published from public.cms_language_publish('en', current_setting('cms_test.pages')::jsonb) $$,
+  $$ select published from pg_temp.publish('en', current_setting('cms_test.pages')::jsonb) $$,
   $$ values (2) $$,
   'Publish translation publishes both pages'
 );

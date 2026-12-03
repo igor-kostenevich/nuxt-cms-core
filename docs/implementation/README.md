@@ -41,7 +41,7 @@
 | 010 | Localization v2 | 2 | `done` | [010](./010-localization.md) |
 | 010b | Переклад усього сайту | 2 | `done` | [010b](./010b-texts.md) |
 | 010d | Спрощення локалізації | 2 | `done` | [010d](./010d-simplify.md) |
-| 010c | Переклад файлом (після 014) | 2 | `todo` | — |
+| 010c | Texts & Translation Management (010c-1…4) | 2 | `done` (010c-1…4; recheck 2026-12-03) | [010c](./010c-texts.md) |
 | 011 | Forms infrastructure | 3 | `done` | [011](./011-forms.md) |
 | 012 | Activity (Admin UI + Restore) | 3 | `done` | [012](./012-activity.md) |
 | 013 | Analytics (GA4, C-113…C-118) | 3 | `in progress` (рев'ю) | [013](./013-analytics.md) |

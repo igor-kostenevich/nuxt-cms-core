@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import '../../assets/admin/admin.css'
-import { nextTick, useId, useTemplateRef, watch } from 'vue'
+import { nextTick, onMounted, useId, useTemplateRef, watch } from 'vue'
 import { useAdminI18n } from '../../admin/useAdminI18n'
 
 // Modal on a native <dialog>: focus trap, Esc and the backdrop come from the
@@ -15,9 +15,15 @@ const props = withDefaults(defineProps<{
    * appears when this turns off. For work that may need no dialog at all.
    */
   silent?: boolean
+  /**
+   * Cannot be closed while work that must finish runs (an import writing
+   * drafts): no Esc, no backdrop click, the close button is off.
+   */
+  persistent?: boolean
 }>(), {
   size: 'md',
   silent: false,
+  persistent: false,
 })
 
 const open = defineModel<boolean>('open', { required: true })
@@ -27,7 +33,7 @@ const dialog = useTemplateRef<HTMLDialogElement>('dialog')
 const titleId = `${useId()}-title`
 let returnFocus: HTMLElement | null = null
 
-watch([open, () => props.silent], async ([next, silent]) => {
+async function sync(next: boolean, silent: boolean) {
   await nextTick()
   const element = dialog.value
 
@@ -47,10 +53,18 @@ watch([open, () => props.silent], async ([next, silent]) => {
 
     returnFocus = null
   }
-}, { immediate: true })
+}
+
+watch([open, () => props.silent], ([next, silent]) => sync(next, Boolean(silent)), { immediate: true })
+
+// A dialog mounted open (a lazy one created on demand): the element exists
+// only now, after the first run of the watcher.
+onMounted(() => sync(open.value, Boolean(props.silent)))
 
 function close() {
-  open.value = false
+  if (!props.persistent) {
+    open.value = false
+  }
 }
 
 /**
@@ -63,6 +77,7 @@ function onCancel(event: Event) {
     return
   }
 
+  // Always handled here: a persistent dialog stays open on Esc.
   event.preventDefault()
   close()
 }
@@ -103,6 +118,7 @@ defineExpose({ close })
             size="sm"
             icon-only
             :aria-label="t('cms.common.close')"
+            :disabled="persistent"
             @click="close"
           >
             <Icon

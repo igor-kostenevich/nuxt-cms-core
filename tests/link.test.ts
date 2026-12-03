@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { resolveCmsLink, toSafeHref } from '../app/primitives/link'
+import fixture from './fixtures/safe-href.json'
 
 describe('toSafeHref', () => {
   it.each([
@@ -84,5 +85,12 @@ describe('resolveCmsLink with a link resolver (C-79)', () => {
 
   it('checks what the resolver returns against the allow-list again', () => {
     expect(resolveCmsLink('/about', false, () => 'javascript:alert(1)')?.href).toBe('/about')
+  })
+})
+
+// The same cases as supabase/tests/database/cms_text_validation.test.sql: SQL and JS must agree (010c, C-122).
+describe('toSafeHref fixture shared with cms_safe_href', () => {
+  it.each(fixture.cases)('$href', ({ href, safe }) => {
+    expect(toSafeHref(href)).toBe(safe)
   })
 })

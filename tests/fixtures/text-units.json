@@ -1,0 +1,47 @@
+{
+  "_comment": "Texts of a document (010c-3): cms_texts_units in SQL and the TS mirrors must agree. The same cases are inlined in supabase/tests/database/cms_texts_screen.test.sql.",
+  "page": {
+    "original": {
+      "hero": {
+        "title": "Hi",
+        "cta": { "label": "Go", "href": "/a" },
+        "image": { "mediaId": "00000000-0000-4000-8000-000000000001", "alt": "Studio", "decorative": false, "focal": null }
+      },
+      "blog": { "posts": { "mode": "automatic", "limit": 3 } },
+      "services": { "items": [{ "id": "a1", "title": "One" }] },
+      "about": { "body": { "type": "doc", "content": [] } }
+    },
+    "registry": [
+      { "address": "hero.title", "kind": "text" },
+      { "address": "hero.subtitle", "kind": "text" },
+      { "address": "hero.cta", "kind": "button" },
+      { "address": "hero.cta.href", "kind": "text" },
+      { "address": "hero.image", "kind": "image" },
+      { "address": "blog.posts.mode", "kind": "text" },
+      { "address": "services.items.a1.title", "kind": "text" },
+      { "address": "services.items.gone.title", "kind": "text" },
+      { "address": "about.body", "kind": "richText" },
+      { "address": "about.lead", "kind": "richText" },
+      { "address": "hero.title.x", "kind": "text" }
+    ],
+    "units": ["about.body", "about.lead", "hero.cta.label", "hero.image.alt", "hero.subtitle", "hero.title", "services.items.a1.title"]
+  },
+  "routeEntry": {
+    "original": {
+      "slug": "kava",
+      "title": "Kava",
+      "summary": "Short",
+      "count": 3,
+      "related": { "mode": "automatic", "limit": 3 },
+      "cta": { "label": "Read", "href": "/x" },
+      "body": { "type": "doc", "content": [] },
+      "image": { "mediaId": "00000000-0000-4000-8000-000000000001", "alt": "Cup", "decorative": false, "focal": null },
+      "sections": [{ "id": "s1", "title": "Brief", "facts": [{ "id": "f1", "text": "Three cafes" }] }]
+    },
+    "units": ["body", "cta.label", "image.alt", "sections.s1.facts.f1.text", "sections.s1.title", "summary", "title"]
+  },
+  "routeEntryWithoutTitle": {
+    "original": { "slug": "x", "summary": "S" },
+    "units": ["summary", "title"]
+  }
+}

@@ -27,7 +27,7 @@ values
 
 -- A known language set: `xa` is the original, `xb` is live, `xc` is hidden.
 delete from public.cms_site_settings_translations;
-delete from public.cms_site_texts;
+delete from public.cms_text_groups;
 delete from public.cms_languages;
 
 insert into public.cms_languages (code, name, native_name, is_default, active, sort_order)

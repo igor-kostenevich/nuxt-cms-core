@@ -2,7 +2,7 @@
 import '../assets/admin/admin.css'
 import './editor.css'
 import { computed, onBeforeUnmount, onMounted, provide, ref, useTemplateRef, watch } from 'vue'
-import { until, useDebounceFn, useEventListener, useResizeObserver } from '@vueuse/core'
+import { useDebounceFn, useEventListener, useResizeObserver } from '@vueuse/core'
 import { cmsConfig } from '#cms/config'
 import { cmsContent } from '#cms/content'
 import { useAdminI18n } from '../admin/useAdminI18n'
@@ -10,10 +10,10 @@ import { createDocumentRepository } from './document-repository'
 import { exitTarget, rememberExitFrom } from './exit'
 import { takePublishOnOpen } from './entry-route'
 import { useCmsLocaleState } from '../primitives/locale'
-import type { CmsPage } from '../types/pages'
-import type { CmsEntry } from '../types/entries'
-import type { CmsEditorEntryBinding, CmsEditorPageBinding } from './context'
-import { registryEntries } from './engine'
+import { CMS_SITE_TEXTS_SOURCE, type CmsEditorEntryBinding, type CmsEditorPageBinding } from './context'
+import { createSiteTextsRepository } from '../data/repositories/site-texts.repository'
+import { registryFields } from './discovery'
+import { bindEntryTo, bindPageTo } from './bindings'
 import { EDITOR_LOCALE } from './session'
 import { editorShortcut, useEditorHost, type EditorHostCore } from './host'
 import EditorToolbar from './EditorToolbar.vue'
@@ -71,117 +71,14 @@ const { engine, view, session } = useEditorHost({
   bindEntry,
 })
 
-// ── Page binding ──────────────────────────────────────────────────────
+// ── Binding (C-60, 014) ───────────────────────────────────────────────
 
-/**
- * The first useCmsPage inside the edited page binds the Engine (C-60). Any
- * other key on the same page gets null: useCmsPage then reads it like the
- * public site, read-only.
- */
 function bindPage({ engine }: EditorHostCore, key: string): CmsEditorPageBinding | null {
-  const bound = engine.entity.value
-
-  // Opened for an entry: the entry is what this session edits; a page key on
-  // the same route reads like the public site.
-  if (props.entry) {
-    return null
-  }
-
-  if (bound && bound.key !== key) {
-    if (import.meta.dev) {
-      console.warn(`[cms] Edit Mode edits "${bound.key}"; "${key}" on the same page is shown read-only.`)
-    }
-
-    return null
-  }
-
-  if (!bound) {
-    void engine.load(key)
-  }
-
-  const page = computed<CmsPage | null>(() => engine.status.value === 'ready'
-    ? {
-        key,
-        locale: engine.locale.value ?? '',
-        content: engine.document.value,
-        publishedAt: engine.publishedAt.value ?? '',
-        media: engine.media.value,
-        defaultLocale: engine.defaultLocale.value ?? '',
-        // The editor shows the locale being edited, translated or not.
-        translated: true,
-        locales: [],
-      }
-    : null)
-  const pending = computed(() => engine.status.value === 'loading' || engine.status.value === 'idle')
-  const error = computed(() => (engine.loadError.value as Error | null) ?? null)
-
-  return {
-    page,
-    pending,
-    error,
-    // Re-reads content; the lock and unsaved changes stay.
-    refresh: () => engine.reload(),
-    ready: until(pending).toBe(false).then(() => undefined),
-  }
+  return bindPageTo(engine, key, props.entry)
 }
 
-// ── Entry binding (014) ───────────────────────────────────────────────
-
-/**
- * useCmsEntry of the entry this session was opened for binds the Engine to it
- * (by id, whatever slug the route has). Another type, or an entry while
- * another document is bound: null, read like the public site.
- */
 function bindEntry({ engine }: EditorHostCore, type: string): CmsEditorEntryBinding | null {
-  const opened = props.entry
-
-  if (!opened || opened.type !== type) {
-    return null
-  }
-
-  const bound = engine.entity.value
-
-  if (bound && bound.key !== opened.id) {
-    return null
-  }
-
-  if (!bound) {
-    documents.edit({ kind: 'entry', type, requireSlug: opened.requireSlug })
-    void engine.load(opened.id)
-  }
-
-  const entry = computed<CmsEntry | null>(() => {
-    if (engine.status.value !== 'ready') {
-      return null
-    }
-
-    const slug = engine.get('slug')
-
-    return {
-      id: opened.id,
-      type,
-      locale: engine.locale.value ?? '',
-      defaultLocale: engine.defaultLocale.value ?? '',
-      content: engine.document.value,
-      publishedAt: engine.publishedAt.value ?? '',
-      firstPublishedAt: null,
-      media: engine.media.value,
-      // The editor shows the locale being edited, translated or not.
-      translated: true,
-      slug: typeof slug === 'string' ? slug : null,
-      slugs: {},
-    }
-  })
-  const pending = computed(() => engine.status.value === 'loading' || engine.status.value === 'idle')
-  const error = computed(() => (engine.loadError.value as Error | null) ?? null)
-
-  return {
-    entry,
-    pending,
-    error,
-    refresh: () => engine.reload(),
-    ready: until(pending).toBe(false).then(() => undefined),
-  }
+  return bindEntryTo(engine, documents, type, props.entry)
 }
 
 /** Static pages next to the route of the edited entry's type: addresses no entry can take. */
@@ -251,11 +148,22 @@ function switchLocale(code: string) {
 
 provide(EDITOR_LOCALE, { switchLocale })
 
+// ── Site texts (C-120) ────────────────────────────────────────────────
+
+// Header, footer and forms of the Client show the working state of site
+// texts: drafts from the Texts screen before they are published. Read only;
+// site texts are edited on the Texts screen. useCmsText of the layout and the
+// page sees this (they render in this component's slot).
+const siteTexts = createSiteTextsRepository(undefined, { bootstrapLocale: cmsConfig.defaultLocale })
+
+provide(CMS_SITE_TEXTS_SOURCE, { load: locale => siteTexts.getWorking(locale) })
+
 // ── Field registry (C-84) ─────────────────────────────────────────────
 
 // Once the page settles, its translatable fields and their texts from code are
-// recorded, so the Texts screen knows texts nobody has stored yet. Best effort:
-// a failure only leaves the registry as it was.
+// recorded, so the Texts screen knows texts nobody has stored yet; an entry
+// records the patterns of its type (010c-2). Merged with what is known, never
+// pruned. Best effort: a failure only leaves the registry as it was.
 
 const registerFields = useDebounceFn(() => {
   const key = engine.entity.value?.key
@@ -266,8 +174,7 @@ const registerFields = useDebounceFn(() => {
     return
   }
 
-  const { fields, hiddenPrefixes } = registryEntries(engine.fields.values())
-  void repository.registerFields(key, props.path, fields, hiddenPrefixes).catch(() => undefined)
+  void repository.registerFields(key, props.path, registryFields(engine, Boolean(props.entry))).catch(() => undefined)
 }, 2000)
 
 watch(() => [engine.status.value, engine.fields.size], () => {

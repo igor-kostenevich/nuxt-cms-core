@@ -144,6 +144,81 @@ export type Database = {
           },
         ]
       }
+      cms_entry_type_fields: {
+        Row: {
+          kind: string
+          label: string | null
+          pattern: string
+          position: number | null
+          seen_at: string
+          tag: string | null
+          type: string
+        }
+        Insert: {
+          kind: string
+          label?: string | null
+          pattern: string
+          position?: number | null
+          seen_at?: string
+          tag?: string | null
+          type: string
+        }
+        Update: {
+          kind?: string
+          label?: string | null
+          pattern?: string
+          position?: number | null
+          seen_at?: string
+          tag?: string | null
+          type?: string
+        }
+        Relationships: []
+      }
+      cms_field_scans: {
+        Row: {
+          confirmed_scan: string | null
+          error: string | null
+          fields_build: string | null
+          fields_marker: string | null
+          key: string
+          scan_marker: string | null
+          scan_started_at: string | null
+          scan_token: string | null
+          scan_until: string | null
+          scanned_at: string | null
+          scope: string
+          written_at: string | null
+        }
+        Insert: {
+          confirmed_scan?: string | null
+          error?: string | null
+          fields_build?: string | null
+          fields_marker?: string | null
+          key: string
+          scan_marker?: string | null
+          scan_started_at?: string | null
+          scan_token?: string | null
+          scan_until?: string | null
+          scanned_at?: string | null
+          scope: string
+          written_at?: string | null
+        }
+        Update: {
+          confirmed_scan?: string | null
+          error?: string | null
+          fields_build?: string | null
+          fields_marker?: string | null
+          key?: string
+          scan_marker?: string | null
+          scan_started_at?: string | null
+          scan_token?: string | null
+          scan_until?: string | null
+          scanned_at?: string | null
+          scope?: string
+          written_at?: string | null
+        }
+        Relationships: []
+      }
       cms_form_rate_limits: {
         Row: {
           bucket: string
@@ -346,6 +421,7 @@ export type Database = {
           position: number | null
           section: string | null
           seen_at: string
+          seen_scan: string | null
           tag: string | null
         }
         Insert: {
@@ -358,6 +434,7 @@ export type Database = {
           position?: number | null
           section?: string | null
           seen_at?: string
+          seen_scan?: string | null
           tag?: string | null
         }
         Update: {
@@ -370,6 +447,7 @@ export type Database = {
           position?: number | null
           section?: string | null
           seen_at?: string
+          seen_scan?: string | null
           tag?: string | null
         }
         Relationships: [
@@ -507,6 +585,33 @@ export type Database = {
           },
         ]
       }
+      cms_schema: {
+        Row: {
+          build_id: string
+          built_at: string
+          hash: string
+          id: number
+          spec: Json
+          synced_at: string
+        }
+        Insert: {
+          build_id: string
+          built_at: string
+          hash: string
+          id?: number
+          spec: Json
+          synced_at?: string
+        }
+        Update: {
+          build_id?: string
+          built_at?: string
+          hash?: string
+          id?: number
+          spec?: Json
+          synced_at?: string
+        }
+        Relationships: []
+      }
       cms_site_settings: {
         Row: {
           analytics_enabled: boolean
@@ -584,35 +689,61 @@ export type Database = {
           },
         ]
       }
-      cms_site_texts: {
+      cms_text_groups: {
         Row: {
+          created_at: string
+          id: string
           key: string
-          locale: string
-          updated_at: string
-          updated_by: string | null
-          value: string
         }
         Insert: {
+          created_at?: string
+          id?: string
           key: string
-          locale: string
-          updated_at?: string
-          updated_by?: string | null
-          value: string
         }
         Update: {
+          created_at?: string
+          id?: string
           key?: string
-          locale?: string
-          updated_at?: string
-          updated_by?: string | null
-          value?: string
         }
         Relationships: [
           {
-            foreignKeyName: "cms_site_texts_locale_fkey"
-            columns: ["locale"]
+            foreignKeyName: "cms_text_groups_document_fkey"
+            columns: ["id"]
+            isOneToOne: true
+            referencedRelation: "cms_documents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cms_texts_counts: {
+        Row: {
+          document: string
+          locale: string
+          memo_key: string
+          total: number
+          translated: number
+        }
+        Insert: {
+          document: string
+          locale: string
+          memo_key: string
+          total: number
+          translated: number
+        }
+        Update: {
+          document?: string
+          locale?: string
+          memo_key?: string
+          total?: number
+          translated?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cms_texts_counts_document_fkey"
+            columns: ["document"]
             isOneToOne: false
-            referencedRelation: "cms_languages"
-            referencedColumns: ["code"]
+            referencedRelation: "cms_documents"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -939,6 +1070,72 @@ export type Database = {
         Args: { entry_id: string; entry_type: string }
         Returns: undefined
       }
+      cms_fields_build_older: {
+        Args: { build_id: string; built_at: string }
+        Returns: boolean
+      }
+      cms_fields_discover_claim: {
+        Args: {
+          build_id: string
+          built_at: string
+          force?: boolean
+          previous_token?: string
+          target: Json
+        }
+        Returns: Json
+      }
+      cms_fields_discover_fail: {
+        Args: { reason: string; target: Json; token: string }
+        Returns: boolean
+      }
+      cms_fields_discover_save: {
+        Args: {
+          build_id: string
+          built_at: string
+          edit_path: string
+          fields: Json
+          target: Json
+          token: string
+        }
+        Returns: string
+      }
+      cms_fields_discovery: {
+        Args: { build_id: string }
+        Returns: {
+          error: string
+          fields: number
+          key: string
+          scope: string
+          status: string
+          unconfirmed: number
+        }[]
+      }
+      cms_fields_lock: {
+        Args: { create_page: boolean; target: Json }
+        Returns: Record<string, unknown>
+      }
+      cms_fields_merge: {
+        Args: {
+          fields: Json
+          page: string
+          scan: string
+          scope: string
+          target_key: string
+        }
+        Returns: undefined
+      }
+      cms_fields_page_marker: { Args: { page: string }; Returns: string }
+      cms_fields_prune: { Args: { target: Json }; Returns: number }
+      cms_fields_register: {
+        Args: {
+          build_id: string
+          built_at: string
+          edit_path: string
+          fields: Json
+          target: Json
+        }
+        Returns: string
+      }
       cms_form_set_enabled: {
         Args: { form_enabled: boolean; form_key: string }
         Returns: undefined
@@ -983,14 +1180,6 @@ export type Database = {
         Returns: undefined
       }
       cms_language_delete: { Args: { code: string }; Returns: undefined }
-      cms_language_publish: {
-        Args: { page_locale: string; pages: Json }
-        Returns: {
-          published: number
-          skipped: number
-          skipped_keys: string[]
-        }[]
-      }
       cms_language_reorder: { Args: { codes: string[] }; Returns: undefined }
       cms_language_set_active: {
         Args: { active: boolean; code: string }
@@ -1152,15 +1341,6 @@ export type Database = {
         Args: { lock_token: string; page_key: string; page_locale: string }
         Returns: string
       }
-      cms_page_register_fields: {
-        Args: {
-          edit_path: string
-          fields: Json
-          hidden_prefixes?: string[]
-          page_key: string
-        }
-        Returns: undefined
-      }
       cms_page_restore: {
         Args: {
           lock_token: string
@@ -1180,10 +1360,6 @@ export type Database = {
         }
         Returns: string
       }
-      cms_page_set_texts: {
-        Args: { entries: Json; page_key: string; page_locale: string }
-        Returns: string
-      }
       cms_page_text_fits: {
         Args: { address: string; doc: Json; value: Json }
         Returns: boolean
@@ -1200,12 +1376,413 @@ export type Database = {
         }
         Returns: string
       }
+      cms_primitive_text_keys: { Args: { node: Json }; Returns: string[] }
       cms_require_permission: {
         Args: { requested: string }
         Returns: undefined
       }
+      cms_rich_text_canonical: { Args: { doc: Json }; Returns: Json }
+      cms_rich_text_valid: {
+        Args: { doc: Json; max_length?: number }
+        Returns: boolean
+      }
+      cms_safe_href: { Args: { raw: string }; Returns: string }
+      cms_schema_require: { Args: { expected_hash: string }; Returns: Json }
+      cms_schema_sync: {
+        Args: {
+          next_build_id: string
+          next_built_at: string
+          next_hash: string
+          next_spec: Json
+        }
+        Returns: string
+      }
+      cms_schema_try: { Args: { expected_hash: string }; Returns: Json }
       cms_site_texts_for: {
         Args: { bootstrap_locale: string; page_locale: string }
+        Returns: Json
+      }
+      cms_site_texts_working: {
+        Args: { bootstrap_locale: string; page_locale: string }
+        Returns: Json
+      }
+      cms_text_group_check_shape: {
+        Args: { group_id: string; next_content: Json; target_locale: string }
+        Returns: undefined
+      }
+      cms_text_group_restore: {
+        Args: {
+          group_key: string
+          replace_draft: boolean
+          revision: string
+          schema_hash: string
+          target_locale: string
+        }
+        Returns: string
+      }
+      cms_texts_accepts: {
+        Args: {
+          address: string
+          doc_id: string
+          doc_kind: string
+          doc_type: string
+          original: Json
+          spec: Json
+          stored: Json
+        }
+        Returns: {
+          leaf: string
+          max_length: number
+          required: boolean
+        }[]
+      }
+      cms_texts_candidates: {
+        Args: {
+          doc_id: string
+          doc_kind: string
+          doc_type: string
+          original: Json
+          spec: Json
+        }
+        Returns: {
+          address: string
+          code_text: string
+          items: number[]
+          sort_position: number
+          stored: Json
+        }[]
+      }
+      cms_texts_check_value: {
+        Args: {
+          address: string
+          doc_id: string
+          doc_kind: string
+          doc_type: string
+          is_original: boolean
+          original_content: Json
+          spec: Json
+          target_key: string
+          value: Json
+        }
+        Returns: undefined
+      }
+      cms_texts_count: {
+        Args: {
+          doc_id: string
+          doc_kind: string
+          doc_type: string
+          spec: Json
+          target_locale: string
+        }
+        Returns: {
+          total: number
+          translated: number
+        }[]
+      }
+      cms_texts_count_key: {
+        Args: {
+          doc_id: string
+          doc_kind: string
+          spec_hash: string
+          target_locale: string
+        }
+        Returns: string
+      }
+      cms_texts_counted: {
+        Args: {
+          doc_id: string
+          doc_kind: string
+          doc_type: string
+          spec: Json
+          spec_hash: string
+          target_locale: string
+        }
+        Returns: {
+          total: number
+          translated: number
+        }[]
+      }
+      cms_texts_diff: {
+        Args: { a: Json; b: Json; prefix?: string }
+        Returns: string[]
+      }
+      cms_texts_discard: {
+        Args: { items: Json; schema_hash: string; target_locale: string }
+        Returns: {
+          reason: string
+          status: string
+          target: Json
+        }[]
+      }
+      cms_texts_document: {
+        Args: { schema_hash: string; target: Json; target_locale: string }
+        Returns: Json
+      }
+      cms_texts_drafts: {
+        Args: {
+          page_limit?: number
+          page_offset?: number
+          schema_hash: string
+          target_locale: string
+        }
+        Returns: {
+          discard_reason: string
+          draft_updated_at: string
+          entry_type: string
+          kind: string
+          label: string
+          publish_reason: string
+          target: Json
+          total_count: number
+        }[]
+      }
+      cms_texts_entries: {
+        Args: {
+          archived?: boolean
+          entry_type: string
+          page_limit?: number
+          page_offset?: number
+          schema_hash: string
+          search?: string
+          sort?: string
+          target_locale: string
+        }
+        Returns: {
+          archived_at: string
+          id: string
+          slug: string
+          status: string
+          title: string
+          total: number
+          total_count: number
+          translated: number
+          updated_at: string
+        }[]
+      }
+      cms_texts_export: {
+        Args: {
+          after_cursor?: string
+          only_untranslated: boolean
+          page_docs?: number
+          schema_hash: string
+          selection: Json
+          target_locale: string
+        }
+        Returns: Json
+      }
+      cms_texts_file_locale: {
+        Args: { target_locale: string }
+        Returns: string
+      }
+      cms_texts_file_original: {
+        Args: { leaf: string; value: Json }
+        Returns: Json
+      }
+      cms_texts_has_text: { Args: { value: Json }; Returns: boolean }
+      cms_texts_import_apply: {
+        Args: {
+          docs: Json
+          overwrite: boolean
+          schema_hash: string
+          target_locale: string
+        }
+        Returns: Json
+      }
+      cms_texts_import_check: {
+        Args: { rows: Json; schema_hash: string; target_locale: string }
+        Returns: Json
+      }
+      cms_texts_import_kinds: {
+        Args: { rows: Json; schema_hash: string; target_locale: string }
+        Returns: Json
+      }
+      cms_texts_items: {
+        Args: { items: Json }
+        Returns: {
+          document: string
+          entry_type: string
+          kind: string
+          marker: string
+          target: Json
+          target_key: string
+        }[]
+      }
+      cms_texts_leaf: {
+        Args: {
+          document: string
+          entry_type: string
+          kind: string
+          leaf_address: string
+          original: Json
+          spec: Json
+        }
+        Returns: Record<string, unknown>
+      }
+      cms_texts_lock_document: {
+        Args: { document: string; kind: string }
+        Returns: undefined
+      }
+      cms_texts_lock_languages: {
+        Args: { target_locale: string }
+        Returns: string
+      }
+      cms_texts_may_match: {
+        Args: { content: Json; pattern: string; squeezed: string }
+        Returns: boolean
+      }
+      cms_texts_other_changes: {
+        Args: {
+          document: string
+          entry_type: string
+          kind: string
+          spec: Json
+          target_locale: string
+        }
+        Returns: boolean
+      }
+      cms_texts_plain: { Args: { value: Json }; Returns: string }
+      cms_texts_progress: {
+        Args: {
+          entry_types?: string[]
+          schema_hash: string
+          target_locale: string
+        }
+        Returns: {
+          key: string
+          kind: string
+          total: number
+          translated: number
+        }[]
+      }
+      cms_texts_progress_entries: {
+        Args: {
+          after_id?: string
+          batch?: number
+          entry_type: string
+          schema_hash: string
+          target_locale: string
+        }
+        Returns: {
+          docs: number
+          last_id: string
+          total: number
+          translated: number
+        }[]
+      }
+      cms_texts_publish: {
+        Args: { items: Json; schema_hash: string; target_locale: string }
+        Returns: {
+          reason: string
+          status: string
+          target: Json
+        }[]
+      }
+      cms_texts_refusal: {
+        Args: {
+          action: string
+          document: string
+          entry_type: string
+          kind: string
+          marker: string
+          spec: Json
+          target_locale: string
+        }
+        Returns: string
+      }
+      cms_texts_resolve: {
+        Args: { target: Json }
+        Returns: Record<string, unknown>
+      }
+      cms_texts_same: { Args: { a: Json; b: Json }; Returns: boolean }
+      cms_texts_schema_groups: {
+        Args: { spec: Json }
+        Returns: {
+          group_key: string
+        }[]
+      }
+      cms_texts_search: {
+        Args: {
+          include_archived?: boolean
+          page_limit?: number
+          page_offset?: number
+          query: string
+          schema_hash: string
+          target_locale: string
+        }
+        Returns: {
+          address: string
+          kind: string
+          leaf: string
+          original_text: string
+          target: Json
+          title: string
+          total_count: number
+          translation_text: string
+        }[]
+      }
+      cms_texts_set: {
+        Args: {
+          entries: Json
+          expected: Json
+          schema_hash: string
+          target: Json
+          target_locale: string
+        }
+        Returns: Json
+      }
+      cms_texts_stored_leaves: {
+        Args: { doc: Json }
+        Returns: {
+          address: string
+          items: number[]
+          node: Json
+        }[]
+      }
+      cms_texts_units: {
+        Args: {
+          doc_id: string
+          doc_kind: string
+          doc_type: string
+          original: Json
+          spec: Json
+        }
+        Returns: {
+          address: string
+          code_text: string
+          items: number[]
+          leaf: string
+          max_length: number
+          required: boolean
+          sort_position: number
+          stored: Json
+        }[]
+      }
+      cms_texts_values: {
+        Args: {
+          doc_id: string
+          doc_kind: string
+          doc_type: string
+          spec: Json
+          target_locale: string
+        }
+        Returns: {
+          address: string
+          code_text: string
+          counted: boolean
+          items: number[]
+          leaf: string
+          max_length: number
+          original: Json
+          original_text: string
+          required: boolean
+          sort_position: number
+          translated: boolean
+          translation: Json
+          translation_text: string
+        }[]
+      }
+      cms_texts_working: {
+        Args: { document: string; target_locale: string }
         Returns: Json
       }
     }

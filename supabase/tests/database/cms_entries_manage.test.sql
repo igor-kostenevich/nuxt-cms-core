@@ -30,7 +30,7 @@ values
   ('00000000-0000-4000-8000-0000000019e2', 'editor', 'active');
 
 delete from public.cms_site_settings_translations;
-delete from public.cms_site_texts;
+delete from public.cms_text_groups;
 delete from public.cms_languages;
 
 insert into public.cms_languages (code, name, native_name, is_default, active, sort_order)

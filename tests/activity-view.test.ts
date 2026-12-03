@@ -254,3 +254,22 @@ describe('groupByDay', () => {
     expect(days[0]!.label).toBe('Вчора')
   })
 })
+
+describe('describeActivity: site texts (010c, C-21)', () => {
+  const texts = (overrides: Partial<CmsActivityEvent>) => event({ entityType: 'texts', entityId: ENTRY, entityLabel: 'nav', revisionId: REVISION, ...overrides })
+
+  it.each([['uk', uk], ['en', en]])('words a publication and a restore in %s, with the language, and opens the group in Texts', (_name, dictionary) => {
+    const t = translate(dictionary)
+    const published = describeActivity(texts({}), lookups({ t }))
+    expect(published.title).toContain('Nav')
+    expect(published.title).toContain('uk')
+    expect(published.link).toBe('/admin/texts?doc=texts%3Anav&locale=uk')
+    expect(describeActivity(texts({ action: 'restore' }), lookups({ t })).title).toContain('Nav')
+  })
+
+  it('no link for someone who cannot edit texts or for a key that is not a name; an unknown action is named, not hidden', () => {
+    expect(describeActivity(texts({}), lookups({ can: () => false })).link).toBeNull()
+    expect(describeActivity(texts({ entityLabel: 'a/../b' }), lookups()).link).toBeNull()
+    expect(describeActivity(texts({ action: 'purge' }), lookups()).title).toContain('purge')
+  })
+})

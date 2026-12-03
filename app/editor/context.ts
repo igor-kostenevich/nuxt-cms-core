@@ -44,6 +44,13 @@ export interface CmsEditorContext {
    * document's, read-only here, 014 §7).
    */
   bindEntry: (type: string) => CmsEditorEntryBinding | null
+  /**
+   * The page is rendered by field discovery (010c-2) in a hidden frame of the
+   * admin, only for its fields to register: nothing is edited or saved. Client
+   * code with side effects (a chat widget, a tracker) can skip them; the frame
+   * also marks `<html data-cms-discovering>`.
+   */
+  discovering?: boolean
 }
 
 /**
@@ -62,4 +69,22 @@ export const CMS_FIELD_SCOPE: InjectionKey<string> = Symbol('cms-field-scope')
 /** The editor context when the component renders inside the edited page, else null. */
 export function injectCmsEditor(): CmsEditorContext | null {
   return hasInjectionContext() ? inject(CMS_EDITOR, null) : null
+}
+
+/**
+ * Where useCmsText reads site texts in Edit Mode (010c, C-120): the working
+ * state (drafts win, hidden languages included) instead of what is
+ * published, so header, footer and forms show changes before Publish. Edit
+ * Mode renders in the browser only, so drafts never reach an SSR payload.
+ * Provided by EditorRoot above the Client's layout; null on the public site.
+ */
+export interface CmsSiteTextsSource {
+  load: (locale: string | null) => Promise<Record<string, string>>
+}
+
+export const CMS_SITE_TEXTS_SOURCE: InjectionKey<CmsSiteTextsSource | null> = Symbol('cms-site-texts-source')
+
+/** The site texts source of Edit Mode, else null. */
+export function injectCmsSiteTextsSource(): CmsSiteTextsSource | null {
+  return hasInjectionContext() ? inject(CMS_SITE_TEXTS_SOURCE, null) : null
 }

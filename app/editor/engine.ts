@@ -1,4 +1,5 @@
 import { computed, markRaw, ref, shallowReactive, shallowRef } from 'vue'
+import { countCharacters } from '../admin/texts-rows'
 import { CmsDataError } from '../data/errors'
 import { isRichTextDoc } from '../primitives/rich-text'
 import { richTextPlain } from './plain-text'
@@ -37,8 +38,11 @@ export interface EditorRepository {
   /** Draft and Published of a locale, and for a translation its base (C-78). */
   getEditable(key: string, locale: string | null): Promise<CmsPageEditable>
   getLocaleStates(key: string): Promise<CmsPageLocaleState[]>
-  /** Records the translatable fields of the page for the Texts screen (C-84). */
-  registerFields(key: string, editPath: string, fields: CmsPageFieldRegistration[], hiddenPrefixes: string[]): Promise<void>
+  /**
+   * Records the translatable fields Edit Mode sees, for the Texts screen
+   * (C-84, C-123): of a page by address, of an entry as patterns of its type.
+   */
+  registerFields(key: string, editPath: string, fields: CmsPageFieldRegistration[]): Promise<void>
   saveDraft(key: string, locale: string, content: CmsPageContent, lockToken: string): Promise<string | null>
   publish(key: string, locale: string, lockToken: string): Promise<string>
   restore(
@@ -82,6 +86,13 @@ export interface EditorEngineOptions {
   locale: string | null
   /** Size of the Undo stack: `editor.historyLimit` in cms.config (MASTER_PLAN C-12). */
   historyLimit: number
+  /**
+   * Field discovery (010c-2, C-123): the page is rendered only for its fields
+   * to register. No Content Lock is taken and nothing is written; the working
+   * state (Draft ?? Published) is read, so items only a draft holds show too.
+   * Reading a draft needs `pages.edit`, which the backend checks (RLS).
+   */
+  discover?: boolean
 }
 
 interface UndoStep {
@@ -151,21 +162,15 @@ function byDocumentOrder(a: HTMLElement, b: HTMLElement): number {
 
 /**
  * What the field registry (C-84) records of the mounted fields: the
- * translatable ones with their texts from code, where they are on the page
- * (block and order), and the hidden optional blocks whose fields are not
- * mounted but still exist.
+ * translatable ones with their texts from code and where they are on the page
+ * (block and order). Fields not mounted now (a hidden optional block, a
+ * condition) are not here; the registry keeps them, it is merged (C-123).
  */
 export function registryEntries(fields: Iterable<FieldRegistration>) {
   const entries = new Map<string, CmsPageFieldRegistration>()
-  const hiddenPrefixes: string[] = []
   const ordered = [...fields].sort((a, b) => byDocumentOrder(a.el, b.el))
 
   for (const field of ordered) {
-    if (field.kind === 'optional' && field.api.hidden()) {
-      hiddenPrefixes.push(field.key)
-      continue
-    }
-
     if (field.kind === 'image' && field.api.decorative()) {
       continue
     }
@@ -196,7 +201,57 @@ export function registryEntries(fields: Iterable<FieldRegistration>) {
     })
   }
 
-  return { fields: [...entries.values()], hiddenPrefixes }
+  return { fields: [...entries.values()] }
+}
+
+/**
+ * Fields of a type with a route (010c-2): the registry entries of one entry
+ * with the id of every collection item replaced by `*` (`sections.*.title`),
+ * so they hold for every entry of the type. The items are the item scopes the
+ * Engine has registered (kind `item`), nested ones too; a segment is never
+ * guessed to be an id by its look. Items of one list give one pattern (the
+ * first keeps its place). A pattern keeps what the code declares (kind,
+ * label, tag, order), never a text of the scanned entry: no text from code
+ * (a slot may render the entry's own value) and no block name (often its
+ * heading), so one entry's values never become another's (010c-2).
+ */
+export function typePatterns(
+  entries: readonly CmsPageFieldRegistration[],
+  registrations: Iterable<FieldRegistration>,
+): CmsPageFieldRegistration[] {
+  const items = new Set<string>()
+
+  for (const field of registrations) {
+    if (field.kind === 'item') {
+      items.add(field.key)
+    }
+  }
+
+  const patterns = new Map<string, CmsPageFieldRegistration>()
+
+  for (const entry of entries) {
+    const segments = splitPath(entry.address)
+    const pattern = segments
+      .map((segment, index) => (items.has(segments.slice(0, index + 1).join('.')) ? '*' : segment))
+      .join('.')
+
+    if (patterns.has(pattern)) {
+      continue
+    }
+
+    // Only what the code says: a text from code (the slot) and a block name
+    // (often the heading on screen) may be this entry's own content.
+    patterns.set(pattern, {
+      ...entry,
+      address: pattern,
+      defaultText: undefined,
+      section: undefined,
+      position: patterns.size,
+      item: undefined,
+    })
+  }
+
+  return [...patterns.values()]
 }
 
 /**
@@ -266,6 +321,11 @@ export function createEditorEngine(options: EditorEngineOptions) {
   const media = shallowRef<CmsMediaMap>({})
 
   const fields = shallowReactive(new Map<string, FieldRegistration>())
+  /**
+   * Grows whenever a field registers, leaves or changes (address, label,
+   * element): discovery waits until it stays still (010c-2).
+   */
+  const registryRevision = ref(0)
   const collectionDefaults = new Map<string, () => CmsCollectionItem[]>()
 
   // Snapshots, dirty state and Undo track what is stored: the document, or
@@ -329,7 +389,7 @@ export function createEditorEngine(options: EditorEngineOptions) {
         result.push({ fieldId: field.id, key: field.key, kind: 'required', label: field.label })
       }
 
-      if (field.maxLength && text.length > field.maxLength) {
+      if (field.maxLength && countCharacters(text) > field.maxLength) {
         result.push({ fieldId: field.id, key: field.key, kind: 'maxLength', label: field.label })
       }
     }
@@ -350,7 +410,11 @@ export function createEditorEngine(options: EditorEngineOptions) {
     loadError.value = null
 
     try {
-      await acquire()
+      // Discovery reads only: no lock, so no one editing is ever blocked.
+      if (!options.discover) {
+        await acquire()
+      }
+
       await loadContent({ keepLocal: false })
       status.value = 'ready'
     } catch (error) {
@@ -371,12 +435,13 @@ export function createEditorEngine(options: EditorEngineOptions) {
   /**
    * Reads Draft and Published. With `keepLocal`, the document stays as it is.
    * A read-only viewer reads Published only: the Draft is the work in progress
-   * of the session that holds the lock.
+   * of the session that holds the lock. Discovery reads the Draft too: its
+   * fields are what the Texts screen writes into.
    */
-  async function loadContent(options: { keepLocal: boolean }) {
+  async function loadContent(loadOptions: { keepLocal: boolean }) {
     const key = requireEntity()
     const editable = await repository.getEditable(key, locale.value)
-    const draft = lock.value === 'held' ? editable.draft : null
+    const draft = lock.value === 'held' || options.discover ? editable.draft : null
 
     defaultLocale.value = editable.defaultLocale
     locale.value = editable.locale
@@ -395,7 +460,7 @@ export function createEditorEngine(options: EditorEngineOptions) {
     draftSavedAt.value = draft ? editable.draftUpdatedAt : null
     savedSnapshot.value = stableStringify(start)
 
-    if (!options.keepLocal) {
+    if (!loadOptions.keepLocal) {
       setState(start)
       undoStack.splice(0)
       redoStack.splice(0)
@@ -1343,9 +1408,11 @@ export function createEditorEngine(options: EditorEngineOptions) {
 
   function registerField(field: FieldRegistration) {
     fields.set(field.id, markField(field))
+    registryRevision.value++
 
     return () => {
       fields.delete(field.id)
+      registryRevision.value++
     }
   }
 
@@ -1354,6 +1421,7 @@ export function createEditorEngine(options: EditorEngineOptions) {
 
     if (field) {
       fields.set(id, markField({ ...field, ...patch } as FieldRegistration))
+      registryRevision.value++
     }
   }
 
@@ -1409,6 +1477,7 @@ export function createEditorEngine(options: EditorEngineOptions) {
     canRedo,
     lastStepId,
     fields,
+    registryRevision,
     media,
     // lifecycle
     load,

@@ -17,7 +17,7 @@ create extension if not exists dblink with schema extensions;
 
 select plan(17);
 
--- A document without its subtype row (a page, or since 2a an entry).
+-- A document without its subtype row (a page, since 2a an entry, since 010c a group of site texts).
 create function pg_temp.orphans()
 returns integer
 language sql
@@ -26,6 +26,7 @@ as $$
     from public.cms_documents d
     where not exists (select 1 from public.cms_pages p where p.id = d.id)
       and not exists (select 1 from public.cms_entries e where e.id = d.id)
+      and not exists (select 1 from public.cms_text_groups g where g.id = d.id)
 $$;
 
 -- 1. Existing pages ------------------------------------------------------------------
@@ -223,7 +224,8 @@ select is(
      select (select count(*) from public.cms_pages where key = 'documents-race')
        + (select count(*) from public.cms_documents d
             where not exists (select 1 from public.cms_pages p where p.id = d.id)
-              and not exists (select 1 from public.cms_entries e where e.id = d.id))
+              and not exists (select 1 from public.cms_entries e where e.id = d.id)
+              and not exists (select 1 from public.cms_text_groups g where g.id = d.id))
    $sql$) as t (r text)),
   1,
   'one page, one document, no orphan'

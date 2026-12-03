@@ -56,6 +56,18 @@ const MARKERS = [
   // date picker it uses (@vuepic/vue-datepicker).
   { name: 'entry form renderer', pattern: 'entry-form-field', expected: true },
   { name: 'date picker', pattern: 'dp--theme-light', expected: true },
+  // 010c-4: the translation file (CSV and HTML parsers, lazy admin chunks).
+  { name: 'Papa Parse', pattern: 'UndetectableDelimiter', expected: true },
+  { name: 'htmlparser2', pattern: 'recognizeSelfClosing', expected: true },
+  // 010c: the Texts screen and its data (RPCs of the admin only), field discovery
+  // (the message of its iframe), the rich text field of the table (Tiptap input).
+  { name: 'texts write (cms_texts_set)', pattern: 'cms_texts_set', expected: true },
+  { name: 'texts import (cms_texts_import_apply)', pattern: 'cms_texts_import_apply', expected: true },
+  { name: 'texts export (cms_texts_export)', pattern: 'cms_texts_export', expected: true },
+  { name: 'texts counters (cms_texts_progress)', pattern: 'cms_texts_progress', expected: true },
+  { name: 'field discovery (cms_fields_discover_claim)', pattern: 'cms_fields_discover_claim', expected: true },
+  { name: 'discovery message', pattern: 'cms:discovered', expected: true },
+  { name: 'rich text input', pattern: 'rich-input__content', expected: true },
   // 013: Chart.js of the Analytics screen (AdminLineChart, a lazy admin chunk).
   { name: 'Chart.js', pattern: 'Failed to create chart', expected: true },
 ]

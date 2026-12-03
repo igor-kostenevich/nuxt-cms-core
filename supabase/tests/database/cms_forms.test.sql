@@ -20,7 +20,7 @@ values
   ('00000000-0000-4000-8000-000000011003', 'editor', 'active');
 
 delete from public.cms_form_submissions where form_key in ('contact', 'quote');
-delete from public.cms_site_texts;
+delete from public.cms_text_groups;
 delete from public.cms_site_settings_translations;
 delete from public.cms_page_locks where page_id is not null;
 delete from public.cms_languages;

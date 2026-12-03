@@ -393,39 +393,3 @@ describe('PagesRepository editing functions', () => {
     expect((await rejection(createPagesRepository().publish('home', 'uk', 'token'))).code).toBe(expected)
   })
 })
-
-describe('PagesRepository on the Texts screen (C-89)', () => {
-  it('writes texts of a language into its draft and returns the draft time', async () => {
-    response = { data: '2026-11-18T12:36:42.041292+00:00', error: null }
-
-    await expect(createPagesRepository().setTexts('home', 'uk', { 'hero.title': 'Привіт', 'hero.cta.label': null }))
-      .resolves.toBe('2026-11-18T12:36:42.041292+00:00')
-    expect(argsOf('rpc')).toEqual([['cms_page_set_texts', {
-      page_key: 'home',
-      page_locale: 'uk',
-      entries: { 'hero.title': 'Привіт', 'hero.cta.label': null },
-    }]])
-  })
-
-  it('tells a page open in Edit Mode apart from other failures', async () => {
-    response = { data: null, error: postgrestError('CMSLK') }
-    expect((await rejection(createPagesRepository().setTexts('home', 'uk', { 'hero.title': 'x' }))).code).toBe('locked')
-  })
-
-  // The marker is compared in SQL to the microsecond: it must reach the RPC unchanged.
-  it('publishes the chosen pages with their draft time exactly as read', async () => {
-    response = { data: [{ published: 1, skipped_keys: ['about'] }], error: null }
-    const pages = [
-      { key: 'about', draftUpdatedAt: '2026-11-18T12:00:00.000001+00:00' },
-      { key: 'home', draftUpdatedAt: '2026-11-18T12:36:42.041292+00:00' },
-    ]
-
-    await expect(createPagesRepository().publishLanguage('en', pages)).resolves.toEqual({ published: 1, skipped: ['about'] })
-    expect(argsOf('rpc')).toEqual([['cms_language_publish', { page_locale: 'en', pages }]])
-  })
-
-  it('reads an empty publish result as nothing published', async () => {
-    response = { data: [], error: null }
-    await expect(createPagesRepository().publishLanguage('en', [])).resolves.toEqual({ published: 0, skipped: [] })
-  })
-})

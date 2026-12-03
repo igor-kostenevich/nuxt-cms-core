@@ -2,14 +2,15 @@ import { describe, expect, it } from 'vitest'
 import { resolveCmsTexts } from '../src/texts'
 
 describe('cms.texts.ts', () => {
-  it('takes plain strings and texts with a context, sorted by key', () => {
+  // The order of the file is the natural order of the Texts screen (010c), not the alphabet.
+  it('takes plain strings and texts with a context, in the order of the file', () => {
     expect(resolveCmsTexts({
       'nav.about': 'About',
       'form.sent': { text: 'Thanks!', context: 'Toast after sending' },
     })).toEqual({
       texts: [
-        { key: 'form.sent', text: 'Thanks!', context: 'Toast after sending' },
         { key: 'nav.about', text: 'About' },
+        { key: 'form.sent', text: 'Thanks!', context: 'Toast after sending' },
       ],
       ignored: [],
     })

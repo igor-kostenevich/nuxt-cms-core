@@ -72,6 +72,8 @@ const ERROR_CODES: Record<string, CmsDataErrorCode> = {
   CMSSL: 'slug_taken',
   // 014: an entry on the site is taken off it before it is deleted.
   CMSEL: 'entry_live',
+  // 010c: the schema of the site changed (a new deployment); sync and reload.
+  CMSSC: 'schema_changed',
 }
 
 function toErrorCode(code: string): CmsDataErrorCode {

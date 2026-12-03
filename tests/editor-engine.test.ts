@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { CmsDataError } from '../app/data/errors'
-import { createEditorEngine, registryEntries, type EditorRepository } from '../app/editor/engine'
+import { createEditorEngine, registryEntries, typePatterns, type EditorRepository } from '../app/editor/engine'
 import { canSetAt, getAt, setAt, stableStringify } from '../app/primitives/paths'
 
 interface FakeSources {
@@ -721,9 +721,9 @@ describe('field registry (C-84)', () => {
     ])
   })
 
-  it('records translatable fields with their texts from code, and hidden optional blocks', () => {
+  it('records translatable fields with their texts from code; a hidden block records nothing', () => {
     const el = {} as HTMLElement
-    const { fields, hiddenPrefixes } = registryEntries([
+    const { fields } = registryEntries([
       { id: '1', key: 'hero.title', kind: 'text', el, label: 'Title', defaultText: () => ' From code ', api: undefined },
       { id: '2', key: 'hero.title', kind: 'text', el, defaultText: () => 'Twice', api: undefined },
       { id: '3', key: 'hero.cta', kind: 'button', el, api: { defaultLabel: () => 'Start', defaultHref: () => '/' } },
@@ -739,6 +739,69 @@ describe('field registry (C-84)', () => {
       { address: 'hero.cta', kind: 'button', label: undefined, defaultText: 'Start', section: undefined, position: 1, tag: undefined },
       { address: 'hero.image', kind: 'image', label: undefined, defaultText: 'Studio', section: undefined, position: 2, tag: undefined },
     ])
-    expect(hiddenPrefixes).toEqual(['quote'])
+  })
+})
+
+describe('field discovery (010c-2)', () => {
+  const el = {} as HTMLElement
+  const text = (id: string, key: string, extra: object = {}) => ({ id, key, kind: 'text' as const, el, api: undefined, ...extra })
+  const item = (id: string, key: string) => ({ id, key, kind: 'item' as const, el, api: {} as never })
+
+  it('turns item scopes of the Engine into `*`, nested lists too, whatever the ids look like', () => {
+    const registrations = [
+      text('1', 'title', { defaultText: () => 'Post' }),
+      item('2', 'sections.9f2c'),
+      text('3', 'sections.9f2c.title', { label: 'Block title', defaultText: () => 'From item code' }),
+      item('4', 'sections.9f2c.cards.design'),
+      text('5', 'sections.9f2c.cards.design.text'),
+      item('6', 'sections.a1'),
+      text('7', 'sections.a1.title'),
+      // Looks like an id, but no item registered it: a plain key.
+      text('8', 'meta.abcd1234.note'),
+    ]
+    const { fields } = registryEntries(registrations as never)
+
+    expect(typePatterns(fields, registrations as never).map(field => [field.address, field.label, field.defaultText, field.position])).toEqual([
+      // A text from code is never kept: the slot may render the scanned entry's own value.
+      ['title', undefined, undefined, 0],
+      ['sections.*.title', 'Block title', undefined, 1],
+      ['sections.*.cards.*.text', undefined, undefined, 2],
+      ['meta.abcd1234.note', undefined, undefined, 3],
+    ])
+  })
+
+  it('counts every change of the registry', () => {
+    const engine = createEditorEngine({ repository: fakeRepository(), locale: 'uk', historyLimit: 3 })
+    const before = engine.registryRevision.value
+    const off = engine.registerField(text('1', 'hero.title') as never)
+    engine.updateField('1', { label: 'Title' })
+    off()
+
+    expect(engine.registryRevision.value - before).toBe(3)
+  })
+
+  it('takes no lock and reads the working state (the draft)', async () => {
+    const repository = fakeRepository({
+      getDraft: async () => ({ content: { hero: { title: 'Draft' } }, updatedAt: '2026-11-15T11:00:00Z' }),
+    })
+    const engine = createEditorEngine({ repository, locale: null, historyLimit: 1, discover: true })
+    await engine.load('home')
+
+    expect(repository.acquireLock).not.toHaveBeenCalled()
+    expect(engine.lock.value).toBe('none')
+    expect(engine.readOnly.value).toBe(true)
+    expect(engine.get('hero.title')).toBe('Draft')
+  })
+
+  it('a read-only viewer outside discovery still sees Published only', async () => {
+    const repository = fakeRepository({
+      acquireLock: vi.fn(async () => {
+        throw new CmsDataError('locked', 'held')
+      }),
+      getDraft: async () => ({ content: { hero: { title: 'Draft' } }, updatedAt: '2026-11-15T11:00:00Z' }),
+    })
+    const { engine } = await loadedEngine(repository)
+
+    expect(engine.get('hero.title')).toBe('Live')
   })
 })

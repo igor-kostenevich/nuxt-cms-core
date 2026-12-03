@@ -1,4 +1,6 @@
+import { cmsSchema } from '#cms/schema'
 import { createEntriesRepository } from '../data/repositories/entries.repository'
+import { createFieldDiscoveryRepository } from '../data/repositories/field-discovery.repository'
 import { createPagesRepository } from '../data/repositories/pages.repository'
 import type { EditorRepository } from './engine'
 
@@ -16,6 +18,7 @@ export type EditedDocument =
 export function createDocumentRepository(options: { bootstrapLocale: string }) {
   const pages = createPagesRepository(undefined, options)
   const entries = createEntriesRepository(undefined, options)
+  const discovery = createFieldDiscoveryRepository()
   let target: EditedDocument = { kind: 'page' }
 
   function entry(): { type: string, requireSlug: boolean } | null {
@@ -31,9 +34,17 @@ export function createDocumentRepository(options: { bootstrapLocale: string }) {
       const bound = entry()
       return bound ? entries.getLocaleStates(bound.type, key) : pages.getLocaleStates(key)
     },
-    // Entries keep no field registry (C-84): their content is always stored.
-    registerFields: (key, editPath, fields, hiddenPrefixes) =>
-      entry() ? Promise.resolve() : pages.registerFields(key, editPath, fields, hiddenPrefixes),
+    // A page records its fields by address; an entry, the patterns of its
+    // type (010c-2): labels for every entry of the type, metadata only. A tab
+    // older than the synced deployment writes nothing (`stale_build`); its
+    // editing is not affected.
+    registerFields: async (key, editPath, fields) => {
+      const bound = entry()
+      const build = { id: cmsSchema.buildId, builtAt: cmsSchema.builtAt }
+      await (bound
+        ? discovery.register({ type: bound.type }, null, build, fields)
+        : discovery.register({ page: key }, editPath, build, fields))
+    },
     saveDraft: (key, locale, content, lockToken) => {
       const bound = entry()
       return bound ? entries.saveDraft(bound.type, key, locale, content, lockToken) : pages.saveDraft(key, locale, content, lockToken)

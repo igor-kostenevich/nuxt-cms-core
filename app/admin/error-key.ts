@@ -10,6 +10,7 @@ const ERROR_KEYS = {
   media_in_use: 'cms.errors.mediaInUse',
   slug_taken: 'cms.errors.slugTaken',
   entry_live: 'cms.errors.entryLive',
+  schema_changed: 'cms.errors.schemaChanged',
   unknown: 'cms.errors.unknown',
 } as const satisfies Record<CmsDataErrorCode, string>
 

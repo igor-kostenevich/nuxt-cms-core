@@ -14,6 +14,8 @@ export type CmsDataErrorCode =
   /** The address (slug) of an entry is taken by another entry in that language (014). */
   | 'slug_taken'
   | 'entry_live'
+  /** The schema of the site changed since this tab loaded (a new deployment, 010c, C-121). */
+  | 'schema_changed'
   | 'unknown'
 
 /** Serializable part of a CmsDataError, kept in `data` so the code survives wrapping. */

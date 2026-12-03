@@ -5,7 +5,16 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(44);
+-- The write of the Texts screen for a page, as the tests call it (the older
+-- cms_page_set_texts is gone): cms_texts_set without `expected`, the time it saved.
+create function public.cms_test_set_texts(page_key text, page_locale text, entries jsonb)
+returns timestamptz
+language sql
+as $$
+  select (public.cms_texts_set(jsonb_build_object('page', page_key), page_locale, entries, null, null) ->> 'updatedAt')::timestamptz
+$$;
+
+select plan(36);
 
 insert into auth.users (id, email)
 values
@@ -20,7 +29,7 @@ values
   ('00000000-0000-4000-8000-000000002003', 'editor', 'active');
 
 -- A clean site: Ukrainian default, English active. Rolled back at the end.
-delete from public.cms_site_texts;
+delete from public.cms_text_groups;
 delete from public.cms_site_settings_translations;
 delete from public.cms_page_locks where page_id is not null;
 delete from public.cms_languages;
@@ -41,11 +50,11 @@ select set_config('cms_test.token', public.cms_page_lock_acquire('texts-fixture'
 
 select lives_ok(
   $$
-    select public.cms_page_register_fields('texts-fixture', '/', $json$[
+    select public.cms_fields_register('{"page": "texts-fixture"}', '/', 'pgtap', $json$[
       { "address": "hero.title", "kind": "text", "label": "Title", "defaultText": "Hello from code", "section": "Hero", "position": 0, "tag": "h1" },
       { "address": "hero.cta", "kind": "button", "defaultText": "Start" },
       { "address": "quote.text", "kind": "text", "defaultText": "A quote" }
-    ]$json$::jsonb)
+    ]$json$::jsonb, 'infinity')
   $$,
   'an editor registers the fields of a page'
 );
@@ -76,12 +85,14 @@ select results_eq(
   'the page remembers where it was opened'
 );
 
--- A second open: hero.cta is gone from the code, the quote block is hidden.
+-- A second open: hero.cta and the quote are not on screen now (gone from the
+-- code, or under a condition). The registry merges (010c-2): they stay,
+-- unconfirmed.
 select lives_ok(
   $$
-    select public.cms_page_register_fields('texts-fixture', '/', $json$[
+    select public.cms_fields_register('{"page": "texts-fixture"}', '/', 'pgtap', $json$[
       { "address": "hero.title", "kind": "text", "defaultText": "Hello again" }
-    ]$json$::jsonb, array['quote'])
+    ]$json$::jsonb, 'infinity')
   $$,
   'registering again'
 );
@@ -92,12 +103,12 @@ select results_eq(
       from public.cms_page_fields f join public.cms_pages p on p.id = f.page_id
       where p.key = 'texts-fixture' order by f.address
   $$,
-  $$ values ('hero.title', 'Hello again'), ('quote.text', 'A quote') $$,
-  'fields gone from the code are removed; fields of a hidden optional block stay'
+  $$ values ('hero.cta', 'Start'), ('hero.title', 'Hello again'), ('quote.text', 'A quote') $$,
+  'fields not seen now stay in the registry: it is merged, never pruned by a write'
 );
 
 select throws_ok(
-  $$ select public.cms_page_register_fields('texts-fixture', '/', '[{ "address": "bad key", "kind": "text" }]') $$,
+  $$ select public.cms_fields_register('{"page": "texts-fixture"}', '/', 'pgtap', '[{ "address": "bad key", "kind": "text" }]', 'infinity') $$,
   '23514', null, 'a field address must be a field key'
 );
 
@@ -116,30 +127,30 @@ reset role;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub": "00000000-0000-4000-8000-000000002003", "role": "authenticated"}', true);
 
-select public.cms_page_register_fields('texts-fixture', '/', $json$[
+select public.cms_fields_register('{"page": "texts-fixture"}', '/', 'pgtap', $json$[
   { "address": "hero.title", "kind": "text", "defaultText": "Hello from code" },
   { "address": "hero.cta", "kind": "button", "defaultText": "Start" },
   { "address": "about.body", "kind": "richText" },
   { "address": "services.design.title", "kind": "text", "defaultText": "Design" },
   { "address": "services.build.title", "kind": "text", "defaultText": "Build" },
   { "address": "services.gone.title", "kind": "text", "defaultText": "Gone" }
-]$json$::jsonb, array['quote']);
+]$json$::jsonb, 'infinity');
 
 select throws_ok(
-  $$ select public.cms_page_set_texts('texts-fixture', 'en', '{"hero.title": "Hello"}') $$,
+  $$ select public.cms_test_set_texts('texts-fixture', 'en', '{"hero.title": "Hello"}') $$,
   'CMSLK', null, 'a page open in Edit Mode is not written from the Texts screen'
 );
 
 select public.cms_page_lock_release('texts-fixture', current_setting('cms_test.token')::uuid);
 
 select isnt(
-  public.cms_page_set_texts('texts-fixture', 'en', '{"hero.title": "Hello", "hero.cta.label": "Start"}'),
+  public.cms_test_set_texts('texts-fixture', 'en', '{"hero.title": "Hello", "hero.cta.label": "Start"}'),
   null,
   'an editor translates into the draft of the language'
 );
 
 select lives_ok(
-  $$ select public.cms_page_set_texts('texts-fixture', 'en', '{"hero.cta.label": null}') $$,
+  $$ select public.cms_test_set_texts('texts-fixture', 'en', '{"hero.cta.label": null}') $$,
   'a null value removes a translation'
 );
 
@@ -154,29 +165,29 @@ select results_eq(
 );
 
 select throws_ok(
-  $$ select public.cms_page_set_texts('texts-fixture', 'en', '{"hero.cta.href": "/x"}') $$,
+  $$ select public.cms_test_set_texts('texts-fixture', 'en', '{"hero.cta.href": "/x"}') $$,
   '23514', null, 'an href is not a text: refused'
 );
 
 select throws_ok(
-  $$ select public.cms_page_set_texts('texts-fixture', 'uk', '{"about.body": "plain"}') $$,
+  $$ select public.cms_test_set_texts('texts-fixture', 'uk', '{"about.body": "plain"}') $$,
   '23514', null, 'rich text is not written from the Texts screen'
 );
 
 select throws_ok(
-  $$ select public.cms_page_set_texts('texts-fixture', 'uk', '{"nope.title": "x"}') $$,
+  $$ select public.cms_test_set_texts('texts-fixture', 'uk', '{"nope.title": "x"}') $$,
   '23514', null, 'an address the registry does not hold is refused'
 );
 
 select throws_ok(
-  $$ select public.cms_page_set_texts('texts-fixture', 'uk', '{"hero.title": {"type": "doc"}}') $$,
+  $$ select public.cms_test_set_texts('texts-fixture', 'uk', '{"hero.title": {"type": "doc"}}') $$,
   '23514', null, 'a text is a string'
 );
 
 -- The original: written into the tree of its draft.
 
 select lives_ok(
-  $$ select public.cms_page_set_texts('texts-fixture', 'uk', '{"hero.title": "Новий заголовок", "services.design.title": "Дизайн"}') $$,
+  $$ select public.cms_test_set_texts('texts-fixture', 'uk', '{"hero.title": "Новий заголовок", "services.design.title": "Дизайн"}') $$,
   'an editor changes texts of the original'
 );
 
@@ -191,7 +202,7 @@ select results_eq(
 );
 
 select lives_ok(
-  $$ select public.cms_page_set_texts('texts-fixture', 'uk', '{"hero.title": null}') $$,
+  $$ select public.cms_test_set_texts('texts-fixture', 'uk', '{"hero.title": null}') $$,
   'null returns a text of the original to its text from code'
 );
 
@@ -214,7 +225,7 @@ update public.cms_page_draft d
 set local role authenticated;
 
 select lives_ok(
-  $$ select public.cms_page_set_texts('texts-fixture', 'uk', '{"services.build.title": "Розробка"}') $$,
+  $$ select public.cms_test_set_texts('texts-fixture', 'uk', '{"services.build.title": "Розробка"}') $$,
   'a text of a stored item is written'
 );
 
@@ -229,12 +240,12 @@ select results_eq(
 );
 
 select throws_ok(
-  $$ select public.cms_page_set_texts('texts-fixture', 'uk', '{"services.build.title": null}') $$,
+  $$ select public.cms_test_set_texts('texts-fixture', 'uk', '{"services.build.title": null}') $$,
   '23514', null, 'a stored item has no text from code to return to'
 );
 
 select throws_ok(
-  $$ select public.cms_page_set_texts('texts-fixture', 'uk', '{"services.gone.title": "x"}') $$,
+  $$ select public.cms_test_set_texts('texts-fixture', 'uk', '{"services.gone.title": "x"}') $$,
   '23514', null, 'an item that is no longer in the list is refused (stale address)'
 );
 
@@ -242,7 +253,7 @@ reset role;
 set local role anon;
 
 select throws_ok(
-  $$ select public.cms_page_set_texts('texts-fixture', 'en', '{"hero.title": "x"}') $$,
+  $$ select public.cms_test_set_texts('texts-fixture', 'en', '{"hero.title": "x"}') $$,
   '42501', null, 'anon cannot write texts'
 );
 
@@ -250,6 +261,31 @@ reset role;
 set local role authenticated;
 
 -- Publishing chosen pages ---------------------------------------------------------
+
+-- 010c-1: cms_language_publish is replaced by cms_texts_publish. The schema
+-- row a write relies on, and the old result shape for the checks below.
+reset role;
+insert into public.cms_schema (id, spec, hash, build_id, built_at)
+  values (1, '{"types": {}, "texts": []}', repeat('a', 64), 'pgtap', now())
+  on conflict (id) do update set spec = excluded.spec, hash = excluded.hash;
+
+create function pg_temp.publish(page_locale text, pages jsonb)
+returns table (published integer, skipped integer, skipped_keys text[])
+language sql
+as $f$
+  select count(*) filter (where r.status = 'published')::integer,
+         count(*) filter (where r.status = 'skipped')::integer,
+         coalesce(array_agg(r.target ->> 'page') filter (where r.status = 'skipped'), '{}')
+    from public.cms_texts_publish(
+      page_locale,
+      (select coalesce(jsonb_agg(jsonb_build_object('target', jsonb_build_object('page', p ->> 'key'), 'draftUpdatedAt', p -> 'draftUpdatedAt')), '[]')
+         from jsonb_array_elements(pages) p),
+      (select s.hash from public.cms_schema s)
+    ) r
+$f$;
+
+grant execute on function pg_temp.publish(text, jsonb) to authenticated;
+set local role authenticated;
 
 select ok(
   not exists (
@@ -279,7 +315,7 @@ as $$
 $$;
 
 select throws_ok(
-  format($$ select * from public.cms_language_publish('en', '[{"key": "texts-fixture", "draftUpdatedAt": %s}]') $$,
+  format($$ select * from pg_temp.publish('en', '[{"key": "texts-fixture", "draftUpdatedAt": %s}]') $$,
     to_json(pg_temp.marker('texts-fixture', 'en'))),
   '42501', null, 'an editor cannot publish'
 );
@@ -287,13 +323,13 @@ select throws_ok(
 select set_config('request.jwt.claims', '{"sub": "00000000-0000-4000-8000-000000002002", "role": "authenticated"}', true);
 
 select results_eq(
-  format($$ select published, skipped, skipped_keys from public.cms_language_publish('en', '[{"key": "texts-fixture", "draftUpdatedAt": "2020-01-01T00:00:00+00:00"}]') $$),
+  format($$ select published, skipped, skipped_keys from pg_temp.publish('en', '[{"key": "texts-fixture", "draftUpdatedAt": "2020-01-01T00:00:00+00:00"}]') $$),
   $$ values (0, 1, array['texts-fixture']) $$,
   'a draft that changed since the screen read it is skipped'
 );
 
 select results_eq(
-  format($$ select published, skipped from public.cms_language_publish('en', '[{"key": "texts-fixture", "draftUpdatedAt": %s}]') $$,
+  format($$ select published, skipped from pg_temp.publish('en', '[{"key": "texts-fixture", "draftUpdatedAt": %s}]') $$,
     to_json(pg_temp.marker('texts-fixture', 'en'))),
   $$ values (1, 0) $$,
   'the chosen page is published with the marker as the API returns it (microseconds kept)'
@@ -324,7 +360,7 @@ select results_eq(
 select set_config('cms_test.token2', public.cms_page_lock_acquire('texts-fixture-2')::text, true);
 
 select results_eq(
-  format($$ select published, skipped from public.cms_language_publish('en', '[{"key": "texts-fixture-2", "draftUpdatedAt": %s}]') $$,
+  format($$ select published, skipped from pg_temp.publish('en', '[{"key": "texts-fixture-2", "draftUpdatedAt": %s}]') $$,
     to_json(pg_temp.marker('texts-fixture-2', 'en'))),
   $$ values (0, 1) $$,
   'a page open in Edit Mode is skipped'
@@ -332,13 +368,23 @@ select results_eq(
 
 select public.cms_page_lock_release('texts-fixture-2', current_setting('cms_test.token2')::uuid);
 
--- The original from the Texts screen, published: the translation falls back to it.
+-- The original changed structure too (the list stored as Edit Mode does):
+-- since 010c (C-119) the Texts screen does not publish it; Edit Mode does.
 select results_eq(
-  format($$ select published from public.cms_language_publish('uk', '[{"key": "texts-fixture", "draftUpdatedAt": %s}]') $$,
-    to_json(pg_temp.marker('texts-fixture', 'uk'))),
-  $$ values (1) $$,
-  'the original is published the same way'
+  format($$ select r.status, r.reason from public.cms_texts_publish('uk', %L, (select s.hash from public.cms_schema s)) r $$,
+    jsonb_build_array(jsonb_build_object('target', jsonb_build_object('page', 'texts-fixture'), 'draftUpdatedAt', pg_temp.marker('texts-fixture', 'uk')))),
+  $$ values ('skipped', 'other_changes') $$,
+  'a draft of the original with other changes is not published from the Texts screen'
 );
+
+select set_config('cms_test.token3', public.cms_page_lock_acquire('texts-fixture')::text, true);
+
+select lives_ok(
+  $$ select public.cms_page_publish('texts-fixture', 'uk', current_setting('cms_test.token3')::uuid) $$,
+  'Edit Mode publishes the original'
+);
+
+select public.cms_page_lock_release('texts-fixture', current_setting('cms_test.token3')::uuid);
 
 reset role;
 set local role anon;
@@ -355,87 +401,7 @@ select results_eq(
 reset role;
 set local role authenticated;
 
--- Site texts ----------------------------------------------------------------------
-
-select set_config('request.jwt.claims', '{"sub": "00000000-0000-4000-8000-000000002003", "role": "authenticated"}', true);
-
-select throws_ok(
-  $$ insert into public.cms_site_texts (key, locale, value) values ('nav.about', 'uk', 'Про нас') $$,
-  '42501', null, 'an editor cannot change site texts (they are live at once)'
-);
-
-select set_config('request.jwt.claims', '{"sub": "00000000-0000-4000-8000-000000002002", "role": "authenticated"}', true);
-
-select lives_ok(
-  $$
-    insert into public.cms_site_texts (key, locale, value)
-    values ('nav.about', 'uk', 'Про нас'), ('nav.about', 'en', 'About us'), ('nav.work', 'uk', 'Роботи')
-  $$,
-  'an admin changes site texts'
-);
-
--- What PostgREST sends for an upsert: every column is updated.
-select lives_ok(
-  $$
-    insert into public.cms_site_texts (key, locale, value) values ('nav.about', 'uk', 'Про нас!')
-      on conflict (key, locale) do update
-        set key = excluded.key, locale = excluded.locale, value = excluded.value
-  $$,
-  'an admin upserts a site text the way the API does'
-);
-
-select results_eq(
-  $$ select value from public.cms_site_texts where key = 'nav.about' and locale = 'uk' $$,
-  $$ values ('Про нас!') $$,
-  'the upsert changed the value'
-);
-
-update public.cms_site_texts set value = 'Про нас' where key = 'nav.about' and locale = 'uk';
-
-select throws_ok(
-  $$ insert into public.cms_site_texts (key, locale, value) values ('bad key', 'uk', 'x') $$,
-  '23514', null, 'a site text key is a dotted key'
-);
-
-reset role;
-set local role anon;
-
-select is(
-  public.cms_site_texts_for('en', 'uk'),
-  '{"nav.about": "About us", "nav.work": "Роботи"}'::jsonb,
-  'the public site gets the language with the default language behind it'
-);
-
-reset role;
-update public.cms_languages set active = false where code = 'en';
-set local role anon;
-
-select is(
-  public.cms_site_texts_for('en', 'uk'),
-  '{"nav.about": "Про нас", "nav.work": "Роботи"}'::jsonb,
-  'a hidden language is not served: the default language shows'
-);
-
-reset role;
-update public.cms_languages set active = true where code = 'en';
-
--- Deleting a language deletes its site texts ----------------------------------------
-
-set local role authenticated;
-select set_config('request.jwt.claims', '{"sub": "00000000-0000-4000-8000-000000002001", "role": "authenticated"}', true);
-
-select lives_ok(
-  $$ select public.cms_language_delete('en') $$,
-  'the owner deletes a language'
-);
-
-reset role;
-
-select results_eq(
-  $$ select count(*)::int from public.cms_site_texts where locale = 'en' $$,
-  $$ values (0) $$,
-  'its site texts are gone'
-);
+-- Site texts: supabase/tests/database/cms_text_groups.test.sql (010c-1).
 
 select * from finish();
 

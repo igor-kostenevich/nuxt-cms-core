@@ -18,7 +18,7 @@ insert into public.cms_users (user_id, role, status)
 values ('00000000-0000-4000-8000-00000000f0e1', 'editor', 'active');
 
 delete from public.cms_site_settings_translations;
-delete from public.cms_site_texts;
+delete from public.cms_text_groups;
 delete from public.cms_languages;
 
 insert into public.cms_languages (code, name, native_name, is_default, active, sort_order)
@@ -29,46 +29,357 @@ select set_config('cms_test.base', $json$
 {
   "hero": {
     "title": "Hi",
-    "cta": { "label": "Go", "href": "/about", "newTab": false },
-    "image": { "mediaId": "00000000-0000-4000-8000-000000000001", "alt": "Studio" },
-    "lead": { "type": "doc", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Lead" }] }] }
+    "cta": {
+      "label": "Go",
+      "href": "/about",
+      "newTab": false
+    },
+    "image": {
+      "mediaId": "00000000-0000-4000-8000-000000000001",
+      "alt": "Studio"
+    },
+    "lead": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Lead"
+            }
+          ]
+        }
+      ]
+    }
   },
-  "services": { "items": [{ "id": "a1", "title": "One" }, { "id": "b2", "title": "Two" }] },
-  "quote": { "visibility": { "hidden": true } }
+  "services": {
+    "items": [
+      {
+        "id": "a1",
+        "title": "One"
+      },
+      {
+        "id": "b2",
+        "title": "Two"
+      }
+    ]
+  },
+  "quote": {
+    "visibility": {
+      "hidden": true
+    }
+  },
+  "blog": {
+    "mode": "automatic",
+    "limit": 3
+  },
+  "work": {
+    "items": [
+      {
+        "id": "x1",
+        "title": "Case",
+        "href": "/work/x1",
+        "cta": {
+          "label": "Open",
+          "href": "/work/x1"
+        }
+      }
+    ]
+  },
+  "more": {
+    "label": "Read more"
+  },
+  "gallery": {
+    "cover": {
+      "mediaId": "00000000-0000-4000-8000-000000000002",
+      "alt": "Cover",
+      "decorative": false,
+      "focal": {
+        "x": 10,
+        "y": 20
+      }
+    }
+  },
+  "picks": {
+    "mode": "manual",
+    "ids": [
+      "00000000-0000-4000-8000-000000000003"
+    ]
+  },
+  "contact": {
+    "label": "Email",
+    "href": "mailto:hi@example.com",
+    "note": "Weekdays"
+  },
+  "theme": {
+    "mode": "Dark"
+  },
+  "empty": {}
 }
 $json$, true);
 
 select set_config('cms_test.cases', $json$
 [
-  { "address": "hero.title", "value": "Привіт", "fits": true },
-  { "address": "hero.cta.label", "value": "Вперед", "fits": true },
-  { "address": "hero.image.alt", "value": "Студія", "fits": true },
-  { "address": "hero.lead", "value": { "type": "doc", "content": [] }, "fits": true },
-  { "address": "services.items.b2.title", "value": "Два", "fits": true },
-  { "address": "services.items.default-0.title", "value": "З коду", "fits": true },
-  { "address": "about.title", "value": "Текст з коду", "fits": true },
-  { "address": "about.body", "value": { "type": "doc", "content": [] }, "fits": true },
-  { "address": "about.cta.label", "value": "Кнопка з коду", "fits": true },
-  { "address": "hero.title", "value": null, "fits": true },
-  { "address": "hero.lead", "value": null, "fits": true },
-
-  { "address": "quote.visibility.hidden", "value": "x", "fits": false },
-  { "address": "hero.cta.newTab", "value": "false", "fits": false },
-  { "address": "hero.cta.href", "value": "/x", "fits": false },
-  { "address": "hero.image.mediaId", "value": "x", "fits": false },
-  { "address": "hero.image.focal", "value": "x", "fits": false },
-  { "address": "hero.image.decorative", "value": "x", "fits": false },
-  { "address": "services.items.b2.id", "value": "x", "fits": false },
-  { "address": "about.cta.hidden", "value": "x", "fits": false },
-  { "address": "quote.visibility", "value": "x", "fits": false },
-  { "address": "hero.cta", "value": "Go!", "fits": false },
-  { "address": "services.items", "value": "x", "fits": false },
-  { "address": "hero.lead.type", "value": "x", "fits": false },
-  { "address": "hero.lead.content", "value": "x", "fits": false },
-  { "address": "hero.lead", "value": "flat", "fits": false },
-  { "address": "hero.title", "value": { "type": "doc", "content": [] }, "fits": false },
-  { "address": "hero.title.deep", "value": "x", "fits": false },
-  { "address": "quote.visibility", "value": null, "fits": false }
+  {
+    "address": "hero.title",
+    "value": "Привіт",
+    "fits": true
+  },
+  {
+    "address": "hero.cta.label",
+    "value": "Вперед",
+    "fits": true
+  },
+  {
+    "address": "hero.image.alt",
+    "value": "Студія",
+    "fits": true
+  },
+  {
+    "address": "hero.lead",
+    "value": {
+      "type": "doc",
+      "content": []
+    },
+    "fits": true
+  },
+  {
+    "address": "services.items.b2.title",
+    "value": "Два",
+    "fits": true
+  },
+  {
+    "address": "services.items.default-0.title",
+    "value": "З коду",
+    "fits": true
+  },
+  {
+    "address": "about.title",
+    "value": "Текст з коду",
+    "fits": true
+  },
+  {
+    "address": "about.body",
+    "value": {
+      "type": "doc",
+      "content": []
+    },
+    "fits": true
+  },
+  {
+    "address": "about.cta.label",
+    "value": "Кнопка з коду",
+    "fits": true
+  },
+  {
+    "address": "hero.title",
+    "value": null,
+    "fits": true
+  },
+  {
+    "address": "hero.lead",
+    "value": null,
+    "fits": true
+  },
+  {
+    "address": "work.items.x1.title",
+    "value": "Кейс",
+    "fits": true
+  },
+  {
+    "address": "more.label",
+    "value": "Детальніше",
+    "fits": true
+  },
+  {
+    "address": "work.items.x1.cta.label",
+    "value": "Відкрити",
+    "fits": true
+  },
+  {
+    "address": "gallery.cover.alt",
+    "value": "Обкладинка",
+    "fits": true
+  },
+  {
+    "address": "contact.label",
+    "value": "Пошта",
+    "fits": true
+  },
+  {
+    "address": "contact.note",
+    "value": "Будні",
+    "fits": true
+  },
+  {
+    "address": "theme.mode",
+    "value": "Темна",
+    "fits": true
+  },
+  {
+    "address": "empty.title",
+    "value": "Назва",
+    "fits": true
+  },
+  {
+    "address": "quote.visibility.hidden",
+    "value": "x",
+    "fits": false
+  },
+  {
+    "address": "hero.cta.newTab",
+    "value": "false",
+    "fits": false
+  },
+  {
+    "address": "hero.cta.href",
+    "value": "/x",
+    "fits": false
+  },
+  {
+    "address": "hero.image.mediaId",
+    "value": "x",
+    "fits": false
+  },
+  {
+    "address": "hero.image.focal",
+    "value": "x",
+    "fits": false
+  },
+  {
+    "address": "hero.image.decorative",
+    "value": "x",
+    "fits": false
+  },
+  {
+    "address": "services.items.b2.id",
+    "value": "x",
+    "fits": false
+  },
+  {
+    "address": "about.cta.hidden",
+    "value": "x",
+    "fits": false
+  },
+  {
+    "address": "quote.visibility",
+    "value": "x",
+    "fits": false
+  },
+  {
+    "address": "hero.cta",
+    "value": "Go!",
+    "fits": false
+  },
+  {
+    "address": "services.items",
+    "value": "x",
+    "fits": false
+  },
+  {
+    "address": "hero.lead.type",
+    "value": "x",
+    "fits": false
+  },
+  {
+    "address": "hero.lead.content",
+    "value": "x",
+    "fits": false
+  },
+  {
+    "address": "hero.lead",
+    "value": "flat",
+    "fits": false
+  },
+  {
+    "address": "hero.title",
+    "value": {
+      "type": "doc",
+      "content": []
+    },
+    "fits": false
+  },
+  {
+    "address": "hero.title.deep",
+    "value": "x",
+    "fits": false
+  },
+  {
+    "address": "quote.visibility",
+    "value": null,
+    "fits": false
+  },
+  {
+    "address": "blog.mode",
+    "value": "manual",
+    "fits": false
+  },
+  {
+    "address": "blog.limit",
+    "value": "9",
+    "fits": false
+  },
+  {
+    "address": "hero.cta.target",
+    "value": "_self",
+    "fits": false
+  },
+  {
+    "address": "hero.image.src",
+    "value": "x",
+    "fits": false
+  },
+  {
+    "address": "quote.visibility.title",
+    "value": "x",
+    "fits": false
+  },
+  {
+    "address": "work.items.x1.cta.target",
+    "value": "_self",
+    "fits": false
+  },
+  {
+    "address": "work.items.x1.cta.href",
+    "value": "/x",
+    "fits": false
+  },
+  {
+    "address": "gallery.cover.caption",
+    "value": "x",
+    "fits": false
+  },
+  {
+    "address": "gallery.cover.focal.x",
+    "value": "5",
+    "fits": false
+  },
+  {
+    "address": "picks.ids",
+    "value": "x",
+    "fits": false
+  },
+  {
+    "address": "picks.label",
+    "value": "x",
+    "fits": false
+  },
+  {
+    "address": "hero.cta.extra",
+    "value": "x",
+    "fits": false
+  },
+  {
+    "address": "hero.image.title",
+    "value": "x",
+    "fits": false
+  },
+  {
+    "address": "contact.href",
+    "value": "/x",
+    "fits": false
+  }
 ]
 $json$, true);
 

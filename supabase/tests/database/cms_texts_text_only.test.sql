@@ -5,6 +5,15 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
+-- The write of the Texts screen for a page, as the tests call it (the older
+-- cms_page_set_texts is gone): cms_texts_set without `expected`, the time it saved.
+create function public.cms_test_set_texts(page_key text, page_locale text, entries jsonb)
+returns timestamptz
+language sql
+as $$
+  select (public.cms_texts_set(jsonb_build_object('page', page_key), page_locale, entries, null, null) ->> 'updatedAt')::timestamptz
+$$;
+
 select plan(15);
 
 insert into auth.users (id, email)
@@ -13,7 +22,7 @@ values ('00000000-0000-4000-8000-000000002103', 'editor-text-only@example.test')
 insert into public.cms_users (user_id, role, status)
 values ('00000000-0000-4000-8000-000000002103', 'editor', 'active');
 
-delete from public.cms_site_texts;
+delete from public.cms_text_groups;
 delete from public.cms_site_settings_translations;
 delete from public.cms_page_locks where page_id is not null;
 delete from public.cms_languages;
@@ -26,7 +35,7 @@ set local role authenticated;
 select set_config('request.jwt.claims', '{"sub": "00000000-0000-4000-8000-000000002103", "role": "authenticated"}', true);
 select set_config('cms_test.token', public.cms_page_lock_acquire('text-only-fixture')::text, true);
 
-select public.cms_page_register_fields('text-only-fixture', '/', $json$[
+select public.cms_fields_register('{"page": "text-only-fixture"}', '/', 'pgtap', $json$[
   { "address": "hero.title", "kind": "text" },
   { "address": "hero.cta", "kind": "button" },
   { "address": "hero.image", "kind": "image" },
@@ -41,7 +50,7 @@ select public.cms_page_register_fields('text-only-fixture', '/', $json$[
   { "address": "about.photo", "kind": "text" },
   { "address": "about.body.type", "kind": "text" },
   { "address": "hero.title.x", "kind": "text" }
-]$json$::jsonb);
+]$json$::jsonb, 'infinity');
 
 select public.cms_page_lock_release('text-only-fixture', current_setting('cms_test.token')::uuid);
 
@@ -65,7 +74,7 @@ set local role authenticated;
 
 -- Texts are written: a text, a label, an alt, a stored item, an item from code.
 select lives_ok(
-  $$ select public.cms_page_set_texts('text-only-fixture', 'en', $json${
+  $$ select public.cms_test_set_texts('text-only-fixture', 'en', $json${
     "hero.title": "Hi", "hero.cta.label": "Go", "hero.image.alt": "Office",
     "services.a.title": "First", "work.code.title": "From code"
   }$json$) $$,
@@ -73,12 +82,12 @@ select lives_ok(
 );
 
 select lives_ok(
-  $$ select public.cms_page_set_texts('text-only-fixture', 'uk', '{"hero.title": "Привіт", "hero.cta.label": "Почати"}') $$,
+  $$ select public.cms_test_set_texts('text-only-fixture', 'uk', '{"hero.title": "Привіт", "hero.cta.label": "Почати"}') $$,
   'texts of a translation are written'
 );
 
 -- Everything the forged entries point at is refused, for the original…
-select throws_ok(format($$ select public.cms_page_set_texts('text-only-fixture', 'en', %L) $$, entry), '23514', null, message)
+select throws_ok(format($$ select public.cms_test_set_texts('text-only-fixture', 'en', %L) $$, entry), '23514', null, message)
   from (values
     ('{"hero.cta.href": "https://example.com"}', 'a link target is not a text'),
     ('{"hero.cta.newTab": "true"}', 'a link switch is not a text'),
@@ -93,12 +102,12 @@ select throws_ok(format($$ select public.cms_page_set_texts('text-only-fixture',
 
 -- …and for a translation, checked against the original it translates.
 select throws_ok(
-  $$ select public.cms_page_set_texts('text-only-fixture', 'uk', '{"about.photo": "Команда"}') $$,
+  $$ select public.cms_test_set_texts('text-only-fixture', 'uk', '{"about.photo": "Команда"}') $$,
   '23514', null, 'a translation cannot replace a value of the original with a string'
 );
 
 select throws_ok(
-  $$ select public.cms_page_set_texts('text-only-fixture', 'uk', '{"quote.visibility.hidden": "так"}') $$,
+  $$ select public.cms_test_set_texts('text-only-fixture', 'uk', '{"quote.visibility.hidden": "так"}') $$,
   '23514', null, 'a translation cannot carry a switch'
 );
 

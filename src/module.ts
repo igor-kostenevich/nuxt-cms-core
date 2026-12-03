@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { readFileSync, realpathSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { addTemplate, addTypeTemplate, addVitePlugin, createResolver, defineNuxtModule, useLogger } from '@nuxt/kit'
@@ -10,6 +11,7 @@ import { MAX_FIELDS, MAX_FORMS, MAX_TEXT_LENGTH, resolveCmsForms, type CmsFormsI
 import { resolveCmsTexts } from './texts'
 import { resolveCmsContent, type CmsContentIgnoredReason } from './content'
 import { fieldValueType, type CmsContentFieldProblem } from './content-fields'
+import { buildCmsSchemaSpec, canonicalJson } from './schema'
 import { findTypeRoutes, reservedSlugs, routePattern } from './content-route'
 
 const CONTENT_WARNINGS: Record<CmsContentIgnoredReason, string> = {
@@ -335,6 +337,35 @@ export default defineNuxtModule({
     })
 
     nuxt.options.alias['#cms/content-order'] = orderTemplate.dst
+
+    // The declarations the database checks text writes against (010c, C-121):
+    // the server syncs them into cms_schema; the admin compares the hash and
+    // the build with the stored ones. Written to disk for the Nitro route.
+    const schemaSpec = buildCmsSchemaSpec(cmsContent.types, cmsTexts)
+    // When this build was made: a newer build wins the stored schema (C-121).
+    const schemaBuiltAt = new Date().toISOString()
+    const schemaTemplate = addTemplate({
+      filename: 'cms/schema.mjs',
+      write: true,
+      getContents: () => `export const cmsSchema = ${JSON.stringify({
+        spec: schemaSpec,
+        hash: createHash('sha256').update(canonicalJson(schemaSpec)).digest('hex'),
+        buildId: String(nuxt.options.buildId || 'dev'),
+        builtAt: schemaBuiltAt,
+      }, null, 2)}`,
+    })
+
+    addTypeTemplate({
+      filename: 'cms/schema.d.ts',
+      getContents: () => [
+        `declare module '#cms/schema' {`,
+        `  import type { CmsSchemaSpec } from 'nuxt-cms-core/config'`,
+        `  export const cmsSchema: { spec: CmsSchemaSpec, hash: string, buildId: string, builtAt: string }`,
+        `}`,
+      ].join('\n'),
+    }, { nuxt: true, nitro: true })
+
+    nuxt.options.alias['#cms/schema'] = schemaTemplate.dst
 
     const typeKeys = cmsContent.types.map(type => JSON.stringify(type.key)).join(' | ') || 'never'
 

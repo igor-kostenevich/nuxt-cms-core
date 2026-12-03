@@ -2,17 +2,17 @@
 import { richTextParagraphs } from '../plain-text'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { Editor } from '@tiptap/vue-3'
-import StarterKit from '@tiptap/starter-kit'
 import type { CmsRichTextValue } from '../../types/primitives'
 import { isRichTextDoc } from '../../primitives/rich-text'
-import { toSafeHref } from '../../primitives/link'
 import { useEditorField } from '../field'
 import { normalizeRichText } from '../rich-text'
+import { richTextExtensions } from '../rich-text-editor'
 import { stableStringify } from '../../primitives/paths'
 
 // Editable branch of CmsRichText. Tiptap mounts into the same tag the public
 // render uses, so the text keeps the page's own styles. Only the formatting
-// the stored format allows is enabled (MASTER_PLAN C-49). ProseMirror owns the
+// the stored format allows is enabled (MASTER_PLAN C-49; the configuration is
+// shared with the Texts screen, rich-text-editor.ts). ProseMirror owns the
 // element's class attribute, so markers are data attributes.
 const props = defineProps<{
   value?: CmsRichTextValue | null
@@ -81,32 +81,8 @@ onMounted(async () => {
     element: { mount: el.value },
     content: contentFor(props.value),
     editable: editable.value,
-    extensions: [
-      StarterKit.configure({
-        blockquote: false,
-        bulletList: false,
-        code: false,
-        codeBlock: false,
-        dropcursor: false,
-        gapcursor: false,
-        heading: false,
-        horizontalRule: false,
-        listItem: false,
-        listKeymap: false,
-        orderedList: false,
-        strike: false,
-        trailingNode: false,
-        underline: false,
-        // Undo is the Engine's (MASTER_PLAN C-12), one step per editing session.
-        undoRedo: false,
-        link: {
-          openOnClick: false,
-          autolink: false,
-          HTMLAttributes: { rel: null, target: null, class: null },
-          isAllowedUri: url => toSafeHref(url) !== null,
-        },
-      }),
-    ],
+    // Undo is the Engine's (MASTER_PLAN C-12), one step per editing session.
+    extensions: richTextExtensions({ undo: false }),
     editorProps: {
       attributes: { spellcheck: 'true' },
       handleKeyDown: (view, event) => {
@@ -155,7 +131,7 @@ watch(() => props.value, (value) => {
 
 // Read-only page (lock) or Preview: the text shows, but takes no input.
 watch(() => editable.value, (editable) => {
-  editor.value?.setEditable(editable)
+  editor.value?.setEditable(editable, false)
 })
 
 onBeforeUnmount(() => {

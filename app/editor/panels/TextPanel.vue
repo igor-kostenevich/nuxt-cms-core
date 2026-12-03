@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { countCharacters } from '../../admin/texts-rows'
 import { useAdminI18n } from '../../admin/useAdminI18n'
 import { useEditor } from '../inject'
 import type { FieldRegistration } from '../kinds'
@@ -18,7 +19,7 @@ const { engine } = useEditor()
 // The stored value, not the DOM: CSS (uppercase…) must not change the count.
 const length = computed(() => {
   const value = engine.get(props.field.key)
-  return typeof value === 'string' ? value.length : (props.field.el.textContent ?? '').length
+  return countCharacters(typeof value === 'string' ? value : (props.field.el.textContent ?? ''))
 })
 const issue = computed(() => engine.issues.value.find(item => item.fieldId === props.field.id))
 </script>

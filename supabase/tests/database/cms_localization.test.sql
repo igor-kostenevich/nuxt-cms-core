@@ -25,7 +25,7 @@ values
 -- local Edit Mode session would block the change of the default language;
 -- everything here is rolled back.
 delete from public.cms_site_settings_translations;
-delete from public.cms_site_texts;
+delete from public.cms_text_groups;
 delete from public.cms_languages;
 delete from public.cms_page_locks where page_id is not null;
 

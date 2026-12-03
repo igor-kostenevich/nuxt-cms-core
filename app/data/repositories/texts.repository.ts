@@ -1,5 +1,4 @@
 import type { H3Event } from 'h3'
-import type { CmsPageContent } from '../../types/pages'
 import { toCmsDataError } from '../supabase'
 
 /** A translatable field of a page as Edit Mode registered it (C-84). */
@@ -26,18 +25,6 @@ export interface RegisteredPage {
 }
 
 /** Stored content of a page in one locale: draft and published, either may be missing. */
-export interface PageContents {
-  key: string
-  locale: string
-  draft: CmsPageContent | null
-  /**
-   * When the draft was saved, exactly as the database returned it: the
-   * version marker for publishing (a Date would drop the microseconds).
-   */
-  draftUpdatedAt: string | null
-  published: CmsPageContent | null
-}
-
 interface PageRow {
   key: string
   edit_path: string | null
@@ -54,16 +41,6 @@ interface PageRow {
   }[] | null } | null
 }
 
-interface ContentRow {
-  locale: string
-  content: CmsPageContent
-  /** The document's page; null for a document of another kind (an entry, 014). */
-  document: { page: { key: string } | null } | null
-}
-
-interface DraftRow extends ContentRow {
-  updated_at: string
-}
 
 async function getAuthClient(request?: H3Event) {
   const { getSupabaseAuthClient } = await import('../supabase-auth')
@@ -73,10 +50,10 @@ async function getAuthClient(request?: H3Event) {
 /**
  * Reads for the Texts screen (C-86): the field registry and the stored
  * content of pages in the languages shown. Writes go through
- * PagesRepository.setTexts and the site texts repository.
+ * `texts-documents.repository` (`cms_texts_set`).
  */
 export function createTextsRepository(request?: H3Event) {
-  /** Pages Edit Mode has registered, with their translatable fields. */
+  /** Pages the database knows, with the translatable fields registered for them. */
   async function listPages(): Promise<RegisteredPage[]> {
     const { data, error } = await (await getAuthClient(request))
       .from('cms_pages')
@@ -88,8 +65,8 @@ export function createTextsRepository(request?: H3Event) {
       throw toCmsDataError(error, 'Failed to load the texts of pages')
     }
 
+    // Pages without fields too: a declared page is shown before discovery (010c-2).
     return data
-      .filter(row => (row.document?.fields?.length ?? 0) > 0)
       .map(row => ({
         key: row.key,
         editPath: row.edit_path,
@@ -110,54 +87,5 @@ export function createTextsRepository(request?: H3Event) {
       }))
   }
 
-  /** Draft and published content of every page in the given locales. */
-  async function listContents(locales: string[]): Promise<PageContents[]> {
-    const client = await getAuthClient(request)
-    const columns = 'locale, content, document:cms_documents!inner(page:cms_pages!inner(key))'
-    const [drafts, published] = await Promise.all([
-      client.from('cms_page_draft').select(`${columns}, updated_at`).in('locale', locales).returns<DraftRow[]>(),
-      client.from('cms_page_published').select(columns).in('locale', locales).returns<ContentRow[]>(),
-    ])
-
-    for (const result of [drafts, published]) {
-      if (result.error) {
-        throw toCmsDataError(result.error, 'Failed to load the texts of pages')
-      }
-    }
-
-    const byKey = new Map<string, PageContents>()
-    const entry = (key: string, locale: string) => {
-      const id = `${key}\u0000${locale}`
-      let found = byKey.get(id)
-
-      if (!found) {
-        found = { key, locale, draft: null, draftUpdatedAt: null, published: null }
-        byKey.set(id, found)
-      }
-
-      return found
-    }
-
-    for (const row of drafts.data ?? []) {
-      const page = row.document?.page
-
-      if (page) {
-        const found = entry(page.key, row.locale)
-        found.draft = row.content
-        found.draftUpdatedAt = row.updated_at
-      }
-    }
-
-    for (const row of published.data ?? []) {
-      const page = row.document?.page
-
-      if (page) {
-        entry(page.key, row.locale).published = row.content
-      }
-    }
-
-    return [...byKey.values()]
-  }
-
-  return { listPages, listContents }
+  return { listPages }
 }

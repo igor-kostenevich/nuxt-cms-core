@@ -56,6 +56,10 @@ select dblink_exec('cms_setup', $sql$
     ('00000000-0000-4000-8000-00000000d001', 'editor', 'active'),
     ('00000000-0000-4000-8000-00000000d002', 'admin', 'active');
   insert into public.cms_pages (key) values ('concurrency-fixture');
+  -- 010c-1: the schema row cms_texts_publish relies on (removed at the end if added here).
+  insert into public.cms_schema (id, spec, hash, build_id, built_at)
+    values (1, '{"types": {}, "texts": []}', repeat('c', 64), 'pgtap-concurrency', now())
+    on conflict (id) do nothing;
   insert into public.cms_page_fields (page_id, address, kind)
     select id, f.address, 'text'
       from public.cms_pages, (values ('hero.title'), ('hero.subtitle')) as f (address)
@@ -84,13 +88,13 @@ select pg_temp.open_session('cms_a', '00000000-0000-4000-8000-00000000d001');
 select pg_temp.open_session('cms_b', '00000000-0000-4000-8000-00000000d001');
 select pg_temp.open_session('cms_p', '00000000-0000-4000-8000-00000000d002');
 
--- A call of cms_page_set_texts for the fixture page, as SQL text.
+-- A call of cms_texts_set for the fixture page, as SQL text.
 create function pg_temp.set_texts(entries text)
 returns text
 language sql
 as $$
   select format(
-    'select public.cms_page_set_texts(%L, %L, %L)::text',
+    'select (public.cms_texts_set(jsonb_build_object(''page'', %L), %L, %L::jsonb, null, null) ->> ''updatedAt'')::text',
     'concurrency-fixture', current_setting('cms_test.locale'), entries
   )
 $$;
@@ -142,9 +146,11 @@ select set_config('cms_test.marker', (
 select dblink_exec('cms_a', 'begin');
 select * from dblink('cms_a', pg_temp.set_texts('{"hero.title": "A2"}')) as t (r text);
 select dblink_send_query('cms_p', format(
-  'select published, skipped from public.cms_language_publish(%L, %L)',
+  'select count(*) filter (where status = %L)::integer, count(*) filter (where status = %L)::integer
+     from public.cms_texts_publish(%L, %L, (select s.hash from public.cms_schema s))',
+  'published', 'skipped',
   current_setting('cms_test.locale'),
-  json_build_array(json_build_object('key', 'concurrency-fixture', 'draftUpdatedAt', current_setting('cms_test.marker')))::text
+  json_build_array(json_build_object('target', json_build_object('page', 'concurrency-fixture'), 'draftUpdatedAt', current_setting('cms_test.marker')))::text
 ));
 
 select is(pg_temp.busy('cms_p'), 1, 'publishing waits for a write of the page');
@@ -254,6 +260,7 @@ select dblink_exec('cms_setup', format($sql$
     where created_at >= %L::timestamptz
       and entity_type = 'page'
       and entity_label = 'concurrency-fixture';
+  delete from public.cms_schema where build_id = 'pgtap-concurrency';
   delete from public.cms_pages where key = 'concurrency-fixture';
   delete from public.cms_users where user_id in ('00000000-0000-4000-8000-00000000d001', '00000000-0000-4000-8000-00000000d002');
   delete from auth.users where id in ('00000000-0000-4000-8000-00000000d001', '00000000-0000-4000-8000-00000000d002');

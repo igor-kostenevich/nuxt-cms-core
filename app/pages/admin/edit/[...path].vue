@@ -3,6 +3,8 @@ import { computed, shallowRef, watch } from 'vue'
 import { loadRouteLocation, type RouteLocationNormalizedLoaded } from 'vue-router'
 import { findTypeRoutes, routePattern } from '../../../../src/content-route'
 import EditorRoot from '../../../editor/EditorRoot.vue'
+import DiscoveryRoot from '../../../editor/DiscoveryRoot.vue'
+import { DISCOVERY_MESSAGE, DISCOVERY_QUERY, DISCOVERY_TOKEN_QUERY, type DiscoveryMessage } from '../../../admin/discovery-protocol'
 import EditedRoute from '../../../editor/EditedRoute.vue'
 import { useEditorEntries } from '../../../editor/entries'
 import { editSlugOf, routePrefix, typeOfPath } from '../../../editor/entry-route'
@@ -22,6 +24,9 @@ import { isAdminPath } from '../../../auth/paths'
  * session; the path follows the entry (a stale slug is replaced), and the
  * route is found by the route record of the type, not by the path, so a draft
  * slug equal to a static neighbour (`archive`) still opens the entry.
+ *
+ * `?discover=<scan id>&scan=<token>`: field discovery (010c-2) — the admin's
+ * hidden frame renders the page only for its fields to register, read only.
  */
 definePageMeta({
   layout: false,
@@ -180,6 +185,22 @@ const title = computed(() => {
     : targetPath.value
 })
 
+/** Field discovery: the scan this frame runs, from the admin that opened it. */
+const scan = computed(() => {
+  const id = queryText(DISCOVERY_QUERY)
+  const token = queryText(DISCOVERY_TOKEN_QUERY)
+  return id && token ? { id, token } : null
+})
+
+// A scan of a page that is not there: tell the admin at once instead of
+// letting it wait for its timeout.
+watch([missing, scan], ([gone, current]) => {
+  if (gone && current && import.meta.client) {
+    const message: DiscoveryMessage = { type: DISCOVERY_MESSAGE, scanId: current.id, outcome: { status: 'failed', reason: 'load' } }
+    window.parent.postMessage(message, window.location.origin)
+  }
+})
+
 /** One session per document: the entry id, else the page path. */
 const sessionKey = computed(() => (opened.value ? `entry:${opened.value.id}` : targetPath.value))
 
@@ -200,6 +221,19 @@ useHead({ title: computed(() => t('cms.editor.documentTitle', { page: title.valu
       </AdminButton>
     </main>
   </AdminRoot>
+  <DiscoveryRoot
+    v-else-if="target && scan"
+    :key="`discover:${sessionKey}`"
+    :path="targetPath"
+    :entry="opened"
+    :scan-id="scan.id"
+    :token="scan.token"
+  >
+    <!-- DiscoveryRoot wraps it in its Suspense: it waits for the page to resolve. -->
+    <NuxtLayout :name="layout">
+      <EditedRoute :route="target" />
+    </NuxtLayout>
+  </DiscoveryRoot>
   <EditorRoot
     v-else-if="target"
     :key="sessionKey"

@@ -3,6 +3,7 @@ import { cmsTexts } from '#cms/texts'
 import { useAsyncData } from '#imports'
 import { createSiteTextsRepository } from '../data/repositories/site-texts.repository'
 import { useCmsLocaleState } from '../primitives/locale'
+import { injectCmsSiteTextsSource } from '../editor/context'
 
 const codeTexts = new Map(cmsTexts.map(text => [text.key, text.text]))
 const warned = new Set<string>()
@@ -10,8 +11,9 @@ const warned = new Set<string>()
 /**
  * Site texts (MASTER_PLAN C-85): texts that are not on any CMS page, such as
  * toasts, form messages, menu labels, the footer or <title>. Declare them in
- * `cms.texts.ts` with their text in the default language; owners and admins
- * change and translate them in the admin (Texts) without a deploy.
+ * `cms.texts.ts` with their text in the default language; editors change and
+ * translate them in the admin (Texts) without a deploy, as drafts published
+ * by owners and admins (C-120). In Edit Mode the drafts show.
  *
  * `t('form.sent')` returns the text in the current locale (`useCmsLocale()`),
  * else in the default language, else the text from `cms.texts.ts`. `{name}`
@@ -21,9 +23,11 @@ const warned = new Set<string>()
 export function useCmsText() {
   const locale = useCmsLocaleState()
   const repository = createSiteTextsRepository(undefined, { bootstrapLocale: cmsConfig.defaultLocale })
+  // Edit Mode shows the working state of site texts, the site what is published (C-120).
+  const source = injectCmsSiteTextsSource()
   const query = useAsyncData(
-    () => `cms:site-texts:${locale.value ?? ''}`,
-    () => repository.getForLocale(locale.value),
+    () => `cms:site-texts:${source ? 'working:' : ''}${locale.value ?? ''}`,
+    () => (source ? source.load(locale.value) : repository.getForLocale(locale.value)),
     { default: () => ({}) as Record<string, string> },
   )
 

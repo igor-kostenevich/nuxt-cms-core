@@ -472,78 +472,7 @@ export function createPagesRepository(request?: H3Event, options: PagesRepositor
     unloadRelease.release('cms_page_lock_release', { page_key: key, lock_token: lockToken })
   }
 
-  /**
-   * Records the translatable fields Edit Mode saw on a page, with the texts
-   * from code (C-84). Fields under hidden optional blocks are kept.
-   */
-  async function registerFields(
-    key: string,
-    editPath: string,
-    fields: CmsPageFieldRegistration[],
-    hiddenPrefixes: string[],
-  ): Promise<void> {
-    const { error } = await (await getAuthClient(request)).rpc('cms_page_register_fields', {
-      page_key: key,
-      edit_path: editPath,
-      fields: fields as unknown as Json,
-      hidden_prefixes: hiddenPrefixes,
-    })
-
-    if (error) {
-      throw toCmsDataError(error, `Failed to register the fields of page "${key}"`)
-    }
-  }
-
-  /**
-   * Changes texts of a page outside Edit Mode (the Texts screen, C-89), in the
-   * draft of `locale`: the original or a translation. Keys are text leaves of
-   * registered fields (`hero.title`, `hero.cta.label`, `hero.image.alt`); a
-   * null value returns the field to its text from code (original) or removes
-   * the translation. `locked` while the page is open in Edit Mode,
-   * `validation` for an address that is not a text of the page. Returns the
-   * draft time, or null when the draft equals Published.
-   */
-  async function setTexts(key: string, locale: string, entries: Record<string, string | null>): Promise<string | null> {
-    const { data, error } = await (await getAuthClient(request)).rpc('cms_page_set_texts', {
-      page_key: key,
-      page_locale: locale,
-      entries: entries as Json,
-    })
-
-    if (error) {
-      throw toCmsDataError(error, `Failed to change the texts of page "${key}"`)
-    }
-
-    return data ?? null
-  }
-
-  /**
-   * Publishes the drafts of a language on the chosen pages. `draftUpdatedAt`
-   * is the draft time exactly as it was read (a string: a Date would drop the
-   * microseconds and never match). A page whose draft changed since, or that
-   * is open in Edit Mode, is skipped.
-   */
-  async function publishLanguage(
-    locale: string,
-    pages: { key: string, draftUpdatedAt: string }[],
-  ): Promise<{ published: number, skipped: string[] }> {
-    const { data, error } = await (await getAuthClient(request)).rpc('cms_language_publish', {
-      page_locale: locale,
-      pages: pages as unknown as Json,
-    })
-
-    if (error) {
-      throw toCmsDataError(error, `Failed to publish language "${locale}"`)
-    }
-
-    const row = data?.[0]
-    return { published: row?.published ?? 0, skipped: row?.skipped_keys ?? [] }
-  }
-
   return {
-    registerFields,
-    setTexts,
-    publishLanguage,
     getByKey,
     getEditable,
     getLocaleStates,

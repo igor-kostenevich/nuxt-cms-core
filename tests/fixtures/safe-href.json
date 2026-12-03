@@ -1,0 +1,28 @@
+{
+  "cases": [
+    { "href": "https://example.com/a?b=1#c", "safe": "https://example.com/a?b=1#c" },
+    { "href": "http://example.com", "safe": "http://example.com" },
+    { "href": "HTTPS://EXAMPLE.COM", "safe": "HTTPS://EXAMPLE.COM" },
+    { "href": "mailto:hello@example.com", "safe": "mailto:hello@example.com" },
+    { "href": "tel:+380441234567", "safe": "tel:+380441234567" },
+    { "href": "/about", "safe": "/about" },
+    { "href": "#team", "safe": "#team" },
+    { "href": "//cdn.example.com/x", "safe": "//cdn.example.com/x" },
+    { "href": "  /trimmed  ", "safe": "/trimmed" },
+    { "href": "/pa\tth\n", "safe": "/path" },
+    { "href": "javascript:alert(1)", "safe": null },
+    { "href": "JavaScript:alert(1)", "safe": null },
+    { "href": "java\tscript:alert(1)", "safe": null },
+    { "href": " javascript:alert(1)", "safe": null },
+    { "href": "data:text/html,<b>x</b>", "safe": null },
+    { "href": "vbscript:x", "safe": null },
+    { "href": "ftp://example.com", "safe": null },
+    { "href": "/\\evil.com", "safe": null },
+    { "href": "example.com", "safe": null },
+    { "href": "about", "safe": null },
+    { "href": "", "safe": null },
+    { "href": "   ", "safe": null },
+    { "href": "/a\u0007b", "safe": null },
+    { "href": "/a\u007fb", "safe": null }
+  ]
+}
