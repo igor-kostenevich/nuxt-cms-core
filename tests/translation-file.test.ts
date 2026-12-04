@@ -42,7 +42,8 @@ describe('rich text as HTML of the subset', () => {
 
   it('refuses what the subset cannot hold, never dropping it quietly', () => {
     for (const [html, code] of [
-      ['<p>a<span>b</span></p>', 'tagNotAllowed'],
+      ['<p>a<span>b</span></p>', 'spanColor'],
+      ['<p>a<u>b</u></p>', 'tagNotAllowed'],
       ['<h2>Title</h2>', 'tagNotAllowed'],
       ['<p class="x">a</p>', 'noAttributes'],
       ['<p><a href="javascript:alert(1)">x</a></p>', 'linkNotAllowed'],
@@ -238,7 +239,7 @@ describe('the kind of a field is the field\'s, never the cell\'s (010c-4)', () =
   })
 
   it('an HTML error in a rich text is a problem of the row, never a fallback to plain text', () => {
-    expect(typeRow(raw('<p>a</p>', '<p>x <span>y</span></p>'), 'rich')).toMatchObject({ code: 'html.tagNotAllowed', params: { what: 'translation', tag: 'span' } })
+    expect(typeRow(raw('<p>a</p>', '<p>x <u>y</u></p>'), 'rich')).toMatchObject({ code: 'html.tagNotAllowed', params: { what: 'translation', tag: 'u' } })
     expect(typeRow(raw('<p>a</p>', '<p><a href="javascript:alert(1)">x</a></p>'), 'rich')).toMatchObject({ code: 'html.linkNotAllowed' })
   })
 
@@ -434,5 +435,38 @@ describe('limits that follow the database (X-5, Unicode)', () => {
     expect(batches.batches.flat().reduce((sum, doc) => sum + doc.rows.length, 0)).toBe(50_000)
     // Seconds on any machine, not minutes (about 0.3 s here).
     expect(performance.now() - start).toBeLessThan(10_000)
+  })
+})
+
+describe('text colour in a file (HTML subset)', () => {
+  const parsed = (html: string) => htmlToRichText(html) as { doc: CmsRichTextValue }
+
+  it('reads a colour with bold, italic and a link, and writes the same structure back', () => {
+    const html = '<p>a <span style="color: #FF5733">red <strong>bold</strong></span> <a href="/x" target="_blank"><span style="color:#00aa11;"><em>link</em></span></a></p>'
+    const first = parsed(html).doc
+    const written = richTextToHtml(first)
+
+    expect(first.content![0]!.content![1]).toEqual({ type: 'text', text: 'red ', marks: [{ type: 'textStyle', attrs: { color: '#FF5733' } }] })
+    expect(canonicalRichText(parsed(written).doc)).toEqual(canonicalRichText(first))
+    expect(written).toContain('<a href="/x" target="_blank"><span style="color: #00aa11"><em>link</em></span></a>')
+  })
+
+  it('takes the inner of nested colours; the case of the digits is not a change', () => {
+    expect(parsed('<p><span style="color: #111111"><span style="color: #222222">x</span></span></p>').doc.content![0]!.content)
+      .toEqual([{ type: 'text', text: 'x', marks: [{ type: 'textStyle', attrs: { color: '#222222' } }] }])
+    expect(canonicalRichText(parsed('<span style="color: #ABCDEF">x</span>').doc))
+      .toEqual(canonicalRichText(parsed('<span style="color: #abcdef">x</span>').doc))
+    expect(canonicalRichText(parsed('<span style="color: #abcdef">x</span>').doc))
+      .not.toEqual(canonicalRichText(parsed('x').doc))
+  })
+
+  it('refuses any other style or attribute of a span', () => {
+    for (const attributes of [
+      '', ' class="x"', ' style=""', ' style="color: red"', ' style="color: #fff"', ' style="color: #FF5733FF"',
+      ' style="background: #FF5733"', ' style="color: #FF5733; font-size: 90px"', ' style="color: rgb(1,2,3)"',
+      ' style="color: var(--x)"', ' style="color: #FF5733" onclick="x()"', ' style="color: url(javascript:1)"',
+    ]) {
+      expect(htmlToRichText(`<p><span${attributes}>x</span></p>`), attributes).toMatchObject({ error: { code: 'spanColor' } })
+    }
   })
 })

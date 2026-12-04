@@ -1,8 +1,9 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue'
-import type { Editor } from '@tiptap/vue-3'
+import { Mark, type Editor } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 import { useAdminI18n } from '../admin/useAdminI18n'
 import { toSafeHref } from '../primitives/link'
+import { richTextColor } from '../primitives/rich-text'
 
 /**
  * The rich text editor of Core, shared by Edit Mode (EditableRichText and its
@@ -12,6 +13,36 @@ import { toSafeHref } from '../primitives/link'
  * same allow-list as the public render (`toSafeHref`). Editor and admin
  * chunks only: Tiptap never reaches the public runtime (C-21).
  */
+
+/**
+ * The text colour of the stored format: kept and shown, not yet chosen in the
+ * toolbar. Only a span this editor wrote is read back (`data-cms-color`), so
+ * pasted pages bring no colours of their own.
+ */
+const TextColor = Mark.create({
+  name: 'textStyle',
+  addAttributes() {
+    return {
+      color: {
+        default: null,
+        parseHTML: element => richTextColor(element.getAttribute('data-cms-color')),
+        renderHTML: (attributes) => {
+          const color = richTextColor(attributes.color)
+          return color ? { 'style': `color: ${color}`, 'data-cms-color': color } : {}
+        },
+      },
+    }
+  },
+  parseHTML() {
+    return [{
+      tag: 'span[data-cms-color]',
+      getAttrs: element => (richTextColor(element.getAttribute('data-cms-color')) ? null : false),
+    }]
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ['span', HTMLAttributes, 0]
+  },
+})
 
 /**
  * Extensions of every Core rich text editor. `undo`: Edit Mode leaves undo to
@@ -43,6 +74,7 @@ export function richTextExtensions(options: { undo: boolean }) {
         isAllowedUri: url => toSafeHref(url) !== null,
       },
     }),
+    TextColor,
   ]
 }
 

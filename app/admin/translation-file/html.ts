@@ -1,12 +1,12 @@
 import { Parser } from 'htmlparser2'
 import type { CmsRichTextInline, CmsRichTextMark, CmsRichTextParagraph, CmsRichTextValue } from '../../types/primitives'
 import { toSafeHref } from '../../primitives/link'
-import { isRichTextDoc } from '../../primitives/rich-text'
+import { isRichTextDoc, richTextColor } from '../../primitives/rich-text'
 
 /**
  * Rich text in a translation file (010c-4, C-124): the stored document as a
  * small subset of HTML and back — `p`, `br`, `strong` / `b`, `em` / `i`,
- * `a[href, target=_blank]`. Strict both ways: what the subset cannot say is
+ * `a[href, target=_blank]`, `span[style="color: #RRGGBB"]`. Strict both ways: what the subset cannot say is
  * an error of the row, never dropped quietly; links pass the same allow-list
  * as the site (`toSafeHref`). The server checks the document again
  * (`cms_rich_text_valid`). Admin chunk only (htmlparser2).
@@ -18,7 +18,7 @@ function escape(value: string): string {
   return value.replace(/[&<>"]/g, char => ESCAPES[char]!)
 }
 
-/** Opening and closing tags of a text's marks: the link outside, then bold, then italic. */
+/** Opening and closing tags of a text's marks: the link outside, then the colour, bold, italic. */
 function wrap(text: string, marks: readonly CmsRichTextMark[] = []): string {
   const link = marks.find(mark => mark.type === 'link')
   let html = escape(text)
@@ -29,6 +29,12 @@ function wrap(text: string, marks: readonly CmsRichTextMark[] = []): string {
 
   if (marks.some(mark => mark.type === 'bold')) {
     html = `<strong>${html}</strong>`
+  }
+
+  const color = marks.find(mark => mark.type === 'textStyle')
+
+  if (color) {
+    html = `<span style="color: ${escape(color.attrs.color)}">${html}</span>`
   }
 
   if (link) {
@@ -56,7 +62,10 @@ export interface HtmlProblem {
 
 export type HtmlResult = { doc: CmsRichTextValue } | { error: HtmlProblem }
 
-const MARK_ORDER: readonly string[] = ['bold', 'italic', 'link']
+const MARK_ORDER: readonly string[] = ['link', 'bold', 'italic', 'textStyle']
+
+/** The only style of a `span`: one `color` with a `#RRGGBB` value. */
+const COLOR_STYLE = /^\s*color\s*:\s*(#[0-9a-f]{6})\s*;?\s*$/i
 
 const MARK_TAGS: Record<string, 'bold' | 'italic'> = { strong: 'bold', b: 'bold', em: 'italic', i: 'italic' }
 
@@ -99,10 +108,21 @@ export function htmlToRichText(html: string): HtmlResult {
     error ??= { code, params }
   }
 
-  /** The marks of the open tags, once each and in the order of the editor (bold, italic, link). */
+  /**
+   * The marks of the open tags, once each and in the order of the editor. Of
+   * nested colours the inner one holds, as in HTML.
+   */
   function marks(): CmsRichTextMark[] {
     const open = stack.filter(item => item.mark).map(item => item.mark!)
-    const unique = open.filter((mark, index) => mark.type === 'link' || open.findIndex(other => other.type === mark.type) === index)
+    const unique = open.filter((mark, index) => {
+      if (mark.type === 'link') {
+        return true
+      }
+
+      return mark.type === 'textStyle'
+        ? open.findLastIndex(other => other.type === mark.type) === index
+        : open.findIndex(other => other.type === mark.type) === index
+    })
     return unique.sort((a, b) => MARK_ORDER.indexOf(a.type) - MARK_ORDER.indexOf(b.type))
   }
 
@@ -169,6 +189,19 @@ export function htmlToRichText(html: string): HtmlResult {
         }
 
         stack.push({ tag: name, mark: { type: mark } })
+        return
+      }
+
+      if (name === 'span') {
+        const color = names.length === 1 && names[0] === 'style' ? COLOR_STYLE.exec(attribs.style ?? '')?.[1] : undefined
+
+        if (!color || !richTextColor(color)) {
+          fail('spanColor')
+          stack.push({ tag: name })
+          return
+        }
+
+        stack.push({ tag: name, mark: { type: 'textStyle', attrs: { color } } })
         return
       }
 
@@ -275,7 +308,13 @@ export function canonicalRichText(value: unknown): unknown {
       }
 
       const key = JSON.stringify((node.marks ?? [])
-        .map(mark => (mark.type === 'link' ? { type: 'link', href: mark.attrs.href, target: mark.attrs.target ?? null } : { type: mark.type }))
+        .map((mark) => {
+          if (mark.type === 'link') {
+            return { type: 'link', href: mark.attrs.href, target: mark.attrs.target ?? null }
+          }
+
+          return mark.type === 'textStyle' ? { type: mark.type, color: mark.attrs.color.toLowerCase() } : { type: mark.type }
+        })
         .sort((a, b) => (a.type < b.type ? -1 : a.type > b.type ? 1 : 0)))
       const last = runs.at(-1)
 

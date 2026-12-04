@@ -11,8 +11,8 @@ import { richTextExtensions, useRichTextFormat } from './rich-text-editor'
 /**
  * A rich text field of an admin form (010c-3, the Texts screen): the editor
  * and commands of Edit Mode (rich-text-editor.ts) in a field that looks like
- * AdminInput. The toolbar shows while the field has focus, so a table of
- * texts stays compact. `v-model` is the stored format (C-49), normalized;
+ * AdminInput. The toolbar is always there (its buttons off while the field
+ * takes no input). `v-model` is the stored format (C-49), normalized;
  * null while empty. Loaded on demand: it brings Tiptap (admin chunk only).
  */
 const props = defineProps<{
@@ -118,6 +118,13 @@ function leaveToolbar(event: FocusEvent) {
   if (!next || !rootEl.value?.contains(next)) {
     focused.value = false
     emit('blur')
+    // The toolbar stays, so a link form left behind closes. A moment later: focus also
+    // "leaves" when the button that opened the form is replaced by it.
+    setTimeout(() => {
+      if (!rootEl.value?.contains(document.activeElement)) {
+        linkOpen.value = false
+      }
+    })
   }
 }
 </script>
@@ -134,15 +141,13 @@ function leaveToolbar(event: FocusEvent) {
       class="rich-input__label"
       :class="{ 'rich-input__label--hidden': hideLabel }"
     >{{ label }}</span>
-    <div
-      v-if="focused && !disabled"
-      class="rich-input__toolbar"
-    >
-      <template v-if="!linkOpen">
+    <div class="rich-input__toolbar">
+      <template v-if="!linkOpen || disabled">
         <AdminButton
           variant="ghost"
           size="xs"
           icon-only
+          :disabled="disabled"
           :aria-pressed="active('bold')"
           :title="t('cms.editor.richText.bold')"
           :aria-label="t('cms.editor.richText.bold')"
@@ -158,6 +163,7 @@ function leaveToolbar(event: FocusEvent) {
           variant="ghost"
           size="xs"
           icon-only
+          :disabled="disabled"
           :aria-pressed="active('italic')"
           :title="t('cms.editor.richText.italic')"
           :aria-label="t('cms.editor.richText.italic')"
@@ -173,6 +179,7 @@ function leaveToolbar(event: FocusEvent) {
           variant="ghost"
           size="xs"
           icon-only
+          :disabled="disabled"
           :aria-pressed="active('link')"
           :title="t('cms.editor.richText.link')"
           :aria-label="t('cms.editor.richText.link')"
@@ -185,7 +192,7 @@ function leaveToolbar(event: FocusEvent) {
           />
         </AdminButton>
         <AdminButton
-          v-if="active('link')"
+          v-if="active('link') && !disabled"
           variant="ghost"
           size="xs"
           icon-only
@@ -239,15 +246,18 @@ function leaveToolbar(event: FocusEvent) {
         </AdminButton>
       </form>
     </div>
-    <div
-      ref="mount"
-      class="rich-input__editor"
-    />
-    <span
-      v-if="empty && placeholder"
-      class="rich-input__placeholder"
-      aria-hidden="true"
-    >{{ placeholder }}</span>
+    <!-- The placeholder shares the cell of the editor: a long one makes the field taller. -->
+    <div class="rich-input__body">
+      <div
+        ref="mount"
+        class="rich-input__editor"
+      />
+      <span
+        v-if="empty && placeholder"
+        class="rich-input__placeholder"
+        aria-hidden="true"
+      >{{ placeholder }}</span>
+    </div>
     <p
       v-if="error"
       class="rich-input__error"
@@ -353,12 +363,23 @@ function leaveToolbar(event: FocusEvent) {
   box-shadow: none;
 }
 
+.rich-input__body {
+  display: grid;
+}
+
+.rich-input__editor,
 .rich-input__placeholder {
-  position: absolute;
-  bottom: var(--cms-space-2);
-  left: var(--cms-space-3);
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.rich-input__placeholder {
+  padding: var(--cms-space-2) var(--cms-space-3);
   color: var(--cms-text-secondary);
   font-size: var(--cms-type-body-small-size);
+  line-height: var(--cms-type-body-small-line);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
   pointer-events: none;
 }
 

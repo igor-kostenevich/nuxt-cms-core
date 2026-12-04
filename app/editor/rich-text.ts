@@ -4,6 +4,7 @@ import type {
   CmsRichTextParagraph,
   CmsRichTextValue,
 } from '../types/primitives'
+import { richTextColor } from '../primitives/rich-text'
 
 type UnknownNode = { type?: unknown, text?: unknown, content?: unknown, marks?: unknown, attrs?: unknown }
 
@@ -12,6 +13,11 @@ function normalizeMark(raw: unknown): CmsRichTextMark | null {
 
   if (mark?.type === 'bold' || mark?.type === 'italic') {
     return { type: mark.type }
+  }
+
+  if (mark?.type === 'textStyle') {
+    const color = richTextColor((mark.attrs as { color?: unknown } | undefined)?.color)
+    return color ? { type: 'textStyle', attrs: { color } } : null
   }
 
   if (mark?.type === 'link') {

@@ -742,6 +742,8 @@ export function useAdminTextsScreen(options: {
 
   // A language switch: counters, the document and the search of that language.
   watch(locale, () => {
+    // The drafts of the language just left are not counted for the new one while it loads.
+    drafts.value = []
     void loadCounters().catch(cause => (startError.value = cause))
     void reloadDocument()
     void loadDrafts().catch(cause => (startError.value = cause))

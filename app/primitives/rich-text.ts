@@ -14,6 +14,13 @@ export interface RenderRichTextOptions {
 
 type UnknownRecord = Record<string, unknown>
 
+const TEXT_COLOR = /^#[0-9a-f]{6}$/i
+
+/** A text colour of the stored format: `#RRGGBB`, nothing else. Same rule as `cms_rich_text_valid` in SQL. */
+export function richTextColor(value: unknown): string | null {
+  return typeof value === 'string' && TEXT_COLOR.test(value) ? value : null
+}
+
 function isRecord(value: unknown): value is UnknownRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -28,6 +35,11 @@ function applyMark(child: VNodeChild, mark: UnknownRecord, options: RenderRichTe
       return h('strong', [child])
     case 'italic':
       return h('em', [child])
+    case 'textStyle': {
+      const color = richTextColor(isRecord(mark.attrs) ? mark.attrs.color : null)
+
+      return color ? h('span', { style: `color: ${color}` }, [child]) : child
+    }
     case 'link': {
       const attrs = isRecord(mark.attrs) ? mark.attrs : {}
       const link = resolveCmsLink(attrs.href, attrs.target === '_blank', options.localize)
@@ -47,6 +59,9 @@ function renderText(node: UnknownRecord, options: RenderRichTextOptions): VNodeC
   const marks = Array.isArray(node.marks) ? node.marks.filter(isRecord) : []
   // A repeated mark type is applied once, at its first position.
   const unique = marks.filter((mark, index) => marks.findIndex(other => other.type === mark.type) === index)
+
+  // The colour goes innermost: a link has its own colour, which would hide a colour around it.
+  unique.sort((a, b) => Number(a.type === 'textStyle') - Number(b.type === 'textStyle'))
 
   // Wrap from the last mark outwards, so the first mark ends up outermost.
   return unique.reduceRight<VNodeChild>((child, mark) => applyMark(child, mark, options), node.text)

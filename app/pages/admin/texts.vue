@@ -239,9 +239,8 @@ const documentTitle = computed(() => {
   return typeItems.value.find(type => type.key === openType.value)?.label ?? ''
 })
 
-/** Where the document is edited, with its history: Edit Mode or the entry form. */
-const editorLink = computed(() => {
-  const value = selection.value
+/** Where a page or an entry is edited, with its history: Edit Mode or the entry form. */
+function documentEditorLink(value: Selection | null) {
   const query = new URLSearchParams()
 
   if (translating.value) {
@@ -267,7 +266,9 @@ const editorLink = computed(() => {
   }
 
   return null
-})
+}
+
+const editorLink = computed(() => documentEditorLink(selection.value))
 
 const progress = computed(() => {
   const units = screen.document.value?.units ?? []
@@ -565,13 +566,50 @@ watch(openType, scanOpenType)
 // ── Publish ──────────────────────────────────────────────────────────
 
 const publishOpen = ref(false)
-const preparing = ref(false)
+/** The button whose dialog is being prepared. */
+const preparing = ref<'review' | 'publish' | null>(null)
 const publishing = ref(false)
 const chosen = reactive<Record<string, boolean>>({})
 
 const publishable = computed(() => screen.drafts.value.filter(draft => draft.publishReason === null))
 const blocked = computed(() => screen.drafts.value.filter(draft => draft.publishReason !== null))
 const chosenDrafts = computed(() => publishable.value.filter(draft => chosen[targetKey(draft.target)]))
+/** What the dialog was opened for: every draft, or only the ones to publish. */
+const dialogMode = ref<'review' | 'publish'>('review')
+
+// Both buttons are always there; a count appears when there is something to count.
+const reviewButton = computed(() => screen.drafts.value.length > 0
+  ? t('cms.texts.reviewDrafts', { count: screen.drafts.value.length })
+  : t('cms.texts.reviewDraftsNone'))
+
+const publishButton = computed(() => publishable.value.length > 0
+  ? t('cms.texts.publishChanges', { count: publishable.value.length })
+  : t('cms.texts.publishChangesTitle'))
+
+const publishDialogTitle = computed(() => {
+  if (dialogMode.value === 'review') {
+    return translating.value
+      ? t('cms.texts.reviewTitle', { name: languageName(locale.value) })
+      : t('cms.texts.reviewChangesTitle')
+  }
+
+  return translating.value
+    ? t('cms.texts.publishTitle', { name: languageName(locale.value) })
+    : t('cms.texts.publishChangesTitle')
+})
+
+const showBlocked = computed(() => dialogMode.value === 'review' && blocked.value.length > 0)
+
+/** The editor of a draft this screen cannot publish; site texts have none. */
+function draftEditorLink(draft: CmsTextsDraft) {
+  if ('page' in draft.target) {
+    return documentEditorLink({ view: 'page', key: draft.target.page })
+  }
+
+  return 'entry' in draft.target && draft.entryType
+    ? documentEditorLink({ view: 'entry', type: draft.entryType, id: draft.target.entry })
+    : null
+}
 
 function draftLabel(draft: CmsTextsDraft) {
   if (draft.kind === 'texts') {
@@ -596,8 +634,8 @@ function draftKind(draft: CmsTextsDraft) {
  * autosave settles, the drafts reload. A text that failed or is in conflict
  * stops here, so Publish never goes out without it.
  */
-async function openPublish() {
-  preparing.value = true
+async function openPublish(mode: 'review' | 'publish') {
+  preparing.value = mode
 
   try {
     if (document.activeElement instanceof HTMLElement) {
@@ -611,7 +649,7 @@ async function openPublish() {
       return
     }
 
-    if (screen.drafts.value.length === 0) {
+    if ((mode === 'publish' ? publishable.value : screen.drafts.value).length === 0) {
       toasts.toast(t('cms.texts.nothingToPublish'))
       return
     }
@@ -624,11 +662,12 @@ async function openPublish() {
       chosen[targetKey(draft.target)] = true
     }
 
+    dialogMode.value = mode
     publishOpen.value = true
   } catch (cause) {
     toasts.toast(t(adminErrorKey(cause)), { tone: 'error' })
   } finally {
-    preparing.value = false
+    preparing.value = null
   }
 }
 
@@ -688,66 +727,87 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
       :style="{ '--texts-columns': columns }"
     >
       <div class="texts__toolbar">
-        <AdminSelect
-          v-model="locale"
-          class="texts__language"
-          :options="languageOptions"
-          :label="t('cms.texts.language')"
-          label-placement="hidden"
-          size="sm"
-        />
-        <div class="texts__search">
-          <AdminInput
-            v-model="screen.query.value"
-            :label="t('cms.texts.searchPlaceholder')"
-            hide-label
+        <div class="texts__find">
+          <AdminSelect
+            v-model="locale"
+            class="texts__language"
+            :options="languageOptions"
+            :label="t('cms.texts.language')"
+            label-placement="hidden"
             size="sm"
-            type="search"
-            :placeholder="t('cms.texts.searchPlaceholder')"
-            @keydown.esc="screen.query.value = ''"
-          >
-            <template #leading>
+          />
+          <div class="texts__search">
+            <AdminInput
+              v-model="screen.query.value"
+              :label="t('cms.texts.searchPlaceholder')"
+              hide-label
+              size="sm"
+              type="search"
+              :placeholder="t('cms.texts.searchPlaceholder')"
+              @keydown.esc="screen.query.value = ''"
+            >
+              <template #leading>
+                <Icon
+                  name="lucide:search"
+                  aria-hidden="true"
+                />
+              </template>
+            </AdminInput>
+          </div>
+        </div>
+        <div class="texts__actions">
+          <template v-if="canEdit && translationLanguages.length > 0">
+            <AdminButton
+              variant="ghost"
+              size="sm"
+              @click="exportOpen = true"
+            >
               <Icon
-                name="lucide:search"
+                name="lucide:download"
                 aria-hidden="true"
               />
-            </template>
-          </AdminInput>
+              {{ t('cms.texts.file.export') }}
+            </AdminButton>
+            <AdminButton
+              variant="ghost"
+              size="sm"
+              @click="importOpen = true"
+            >
+              <Icon
+                name="lucide:upload"
+                aria-hidden="true"
+              />
+              {{ t('cms.texts.file.import') }}
+            </AdminButton>
+          </template>
+          <template v-if="canPublish">
+            <span
+              v-if="canEdit && translationLanguages.length > 0"
+              class="texts__divider"
+              aria-hidden="true"
+            />
+            <AdminButton
+              class="texts__release"
+              variant="secondary"
+              size="sm"
+              :disabled="screen.drafts.value.length === 0 && screen.saveState.value === 'saved'"
+              :loading="preparing === 'review'"
+              @click="openPublish('review')"
+            >
+              {{ reviewButton }}
+            </AdminButton>
+            <AdminButton
+              class="texts__release"
+              variant="primary"
+              size="sm"
+              :disabled="publishable.length === 0 && screen.saveState.value === 'saved'"
+              :loading="preparing === 'publish'"
+              @click="openPublish('publish')"
+            >
+              {{ publishButton }}
+            </AdminButton>
+          </template>
         </div>
-        <template v-if="canEdit && translationLanguages.length > 0">
-          <AdminButton
-            variant="secondary"
-            size="sm"
-            @click="exportOpen = true"
-          >
-            <Icon
-              name="lucide:download"
-              aria-hidden="true"
-            />
-            {{ t('cms.texts.file.export') }}
-          </AdminButton>
-          <AdminButton
-            variant="secondary"
-            size="sm"
-            @click="importOpen = true"
-          >
-            <Icon
-              name="lucide:upload"
-              aria-hidden="true"
-            />
-            {{ t('cms.texts.file.import') }}
-          </AdminButton>
-        </template>
-        <AdminButton
-          v-if="canPublish"
-          variant="primary"
-          size="sm"
-          :disabled="screen.drafts.value.length === 0 && screen.saveState.value === 'saved'"
-          :loading="preparing"
-          @click="openPublish"
-        >
-          {{ t('cms.texts.publishChanges', { count: screen.drafts.value.length }) }}
-        </AdminButton>
       </div>
 
       <AdminAlert
@@ -1154,45 +1214,56 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
 
     <AdminDialog
       v-model:open="publishOpen"
-      :title="translating
-        ? t('cms.texts.publishTitle', { name: languageName(locale) })
-        : t('cms.texts.publishChangesTitle')"
+      :title="publishDialogTitle"
     >
-      <ul class="publish-list">
-        <li
-          v-for="draft in publishable"
-          :key="targetKey(draft.target)"
-          class="publish-list__item"
-        >
-          <label class="publish-list__choice">
-            <input
-              v-model="chosen[targetKey(draft.target)]"
-              type="checkbox"
-            >
-            <span class="publish-list__name">
-              {{ draftLabel(draft) }}
-              <span class="publish-list__path">{{ draftKind(draft) }}</span>
-            </span>
-          </label>
-        </li>
-      </ul>
-      <template v-if="blocked.length > 0">
+      <template v-if="publishable.length > 0">
         <p class="publish-list__title">
-          {{ t('cms.texts.blockedTitle') }}
+          {{ t('cms.texts.readyTitle', { count: publishable.length }) }}
+        </p>
+        <ul class="publish-list">
+          <li
+            v-for="draft in publishable"
+            :key="targetKey(draft.target)"
+            class="publish-list__item"
+          >
+            <label class="publish-list__choice">
+              <input
+                v-model="chosen[targetKey(draft.target)]"
+                type="checkbox"
+              >
+              <span class="publish-list__name">
+                {{ draftLabel(draft) }}
+                <span class="publish-list__path">{{ draftKind(draft) }}</span>
+              </span>
+            </label>
+          </li>
+        </ul>
+      </template>
+      <template v-if="showBlocked">
+        <p class="publish-list__title">
+          {{ t('cms.texts.blockedTitle', { count: blocked.length }) }}
         </p>
         <ul class="publish-list">
           <li
             v-for="draft in blocked"
             :key="targetKey(draft.target)"
-            class="publish-list__item publish-list__item--off"
+            class="publish-list__item"
           >
             <span class="publish-list__name">
               {{ draftLabel(draft) }}
-              <span class="publish-list__path">{{ draftKind(draft) }}</span>
+              <span class="publish-list__path">
+                {{ draftKind(draft) }} ·
+                <span class="publish-list__reason">{{ t(`cms.texts.blockedReasons.${draft.publishReason}`) }}</span>
+              </span>
             </span>
-            <span class="publish-list__summary publish-list__summary--other">
-              {{ t(`cms.texts.reasons.${draft.publishReason}`) }}
-            </span>
+            <a
+              v-if="draftEditorLink(draft)"
+              :href="draftEditorLink(draft)!"
+              :aria-label="`${t('cms.texts.openEditor')}: ${draftLabel(draft)}`"
+              class="texts__link publish-list__open"
+            >
+              {{ t('cms.texts.openEditor') }}
+            </a>
           </li>
         </ul>
       </template>
@@ -1202,16 +1273,17 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
           size="md"
           @click="publishOpen = false"
         >
-          {{ t('cms.common.cancel') }}
+          {{ publishable.length > 0 ? t('cms.common.cancel') : t('cms.common.close') }}
         </AdminButton>
         <AdminButton
+          v-if="publishable.length > 0"
           variant="primary"
           size="md"
           :disabled="chosenDrafts.length === 0"
           :loading="publishing"
           @click="publish"
         >
-          {{ t('cms.texts.publishChosen', { count: chosenDrafts.length }) }}
+          {{ chosenDrafts.length > 0 ? t('cms.texts.publishChosen', { count: chosenDrafts.length }) : t('cms.texts.publishNone') }}
         </AdminButton>
       </template>
     </AdminDialog>
@@ -1226,10 +1298,19 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
 
 .texts__toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--cms-space-2);
+  gap: var(--cms-space-3);
   padding-bottom: var(--cms-space-3);
   border-bottom: var(--cms-border-width) solid var(--cms-border);
+}
+
+/* The language and the search read as one control: what is searched, and where. */
+.texts__find {
+  display: flex;
+  flex: 1 1 22rem;
+  max-width: 32rem;
+  min-width: 0;
 }
 
 .texts__language {
@@ -1237,9 +1318,55 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
   width: 11rem;
 }
 
+.texts__language :deep(.admin-select__trigger) {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
 .texts__search {
   flex: 1;
   min-width: 0;
+  margin-inline-start: calc(-1 * var(--cms-border-width));
+}
+
+.texts__search :deep(.admin-input__control) {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+/* The focused half draws its border over the shared edge. */
+.texts__language:focus-within,
+.texts__search:focus-within {
+  position: relative;
+  z-index: 1;
+}
+
+.texts__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--cms-space-2);
+  margin-inline-start: auto;
+}
+
+.texts__divider {
+  align-self: stretch;
+  border-inline-start: var(--cms-border-width) solid var(--cms-border);
+}
+
+/* On a narrow screen the two groups are two rows: nothing to divide. */
+@media (max-width: 600px) {
+  .texts__divider {
+    flex-basis: 100%;
+    border-inline-start: 0;
+  }
+}
+
+/* Room for a count, so it does not move the toolbar when it arrives. */
+.texts__release {
+  min-width: 10.5rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .texts__layout {
@@ -1481,8 +1608,14 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
 }
 
 .publish-list__title {
-  margin: var(--cms-space-4) 0 var(--cms-space-2);
-  color: var(--cms-text-secondary);
+  margin: 0 0 var(--cms-space-1);
+  color: var(--cms-text-primary);
+  font-size: var(--cms-type-body-small-size);
+  font-weight: 600;
+}
+
+.publish-list + .publish-list__title {
+  margin-top: var(--cms-space-5);
 }
 
 .publish-list__item {
@@ -1495,10 +1628,6 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
 
 .publish-list__item + .publish-list__item {
   border-top: var(--cms-border-width) solid var(--cms-border-subtle);
-}
-
-.publish-list__item--off {
-  color: var(--cms-text-tertiary);
 }
 
 .publish-list__choice {
@@ -1525,14 +1654,13 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
   font-size: var(--cms-type-helper-size);
 }
 
-.publish-list__summary {
-  flex: none;
-  color: var(--cms-text-secondary);
-  font-size: var(--cms-type-helper-size);
+.publish-list__reason {
+  color: var(--cms-warning);
 }
 
-.publish-list__summary--other {
-  color: var(--cms-warning);
+.publish-list__open {
+  flex: none;
+  font-size: var(--cms-type-helper-size);
 }
 
 @media (max-width: 900px) {

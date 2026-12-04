@@ -564,7 +564,7 @@
       "notSaved": "Не збережено: вийдіть із поля ще раз, щоб повторити",
       "schemaUnavailable": "Тексти сайту й колекції недоступні: сервер не може оновити схему сайту (не задано секретний ключ). Сторінки редагуються як звичайно.",
       "schemaStale": "Сайт оновлено до новішої версії. Перезавантажте сторінку, щоб редагувати тексти сайту й оновлювати поля сторінок.",
-      "blockedTitle": "Мають чернетку, але публікуються в редакторі",
+      "blockedTitle": "Потрібен редактор ({count})",
       "kindPage": "Сторінка",
       "untitled": "Без назви",
       "reasons": {
@@ -686,7 +686,7 @@
         "tooLarge": "Текстів {rows} — більше, ніж може імпортувати один файл (50 000 рядків, 10 МБ). Виберіть менше сторінок чи колекцій.",
         "copyPrompt": "Копіювати інструкцію для перекладача чи AI",
         "promptCopied": "Скопійовано",
-        "prompt": "You translate website texts from {from} to {to}. The file is CSV with the columns id, context, original, {code}. Fill in only the {code} column. Do not change, add, remove or reorder rows; do not change id, context or original. Keep the meaning, tone and length close to the original and follow the hints in context (for example \"up to 120 characters\"). If original contains HTML, keep exactly the same tags (<p>, <br>, <strong>, <em>, <a href=\"…\">) and attributes, translate only the text between them, never add other tags or attributes, never change links. Do not translate placeholders in curly braces like {name} or {count}. Leave a cell empty if you are not sure. Return the whole file as CSV in UTF-8 with the same header.",
+        "prompt": "You translate website texts from {from} to {to}. The file is CSV with the columns id, context, original, {code}. Fill in only the {code} column. Do not change, add, remove or reorder rows; do not change id, context or original. Keep the meaning, tone and length close to the original and follow the hints in context (for example \"up to 120 characters\"). If original contains HTML, keep exactly the same tags (<p>, <br>, <strong>, <em>, <a href=\"…\">, <span style=\"color: #RRGGBB\">) and attributes, translate only the text between them, never add other tags or attributes, never change links or colors; keep each link, bold, italic and color around the words that mean the same. Do not translate placeholders in curly braces like {name} or {count}. Leave a cell empty if you are not sure. Return the whole file as CSV in UTF-8 with the same header.",
         "discoveryStatus": {
           "busy": "поля оновлює інша вкладка",
           "changed": "сторінка змінилась під час оновлення полів",
@@ -707,7 +707,6 @@
         "fileTooLarge": "Файл більший за 10 МБ: експортуйте менше текстів за раз.",
         "noRows": "Немає рядків для імпорту",
         "overwrite": "Перезаписувати наявні переклади ({count})",
-        "overwriteHint": "Вимкнено: рядки, для яких переклад уже є, пропускаються. Увімкнено: замінюються, якщо переклад не змінився після цієї перевірки.",
         "reviewNote": "Імпорт ще раз перевіряє кожен рядок: змінене після цієї перевірки не перезаписується. Тексти потрапляють у чернетки; нічого не публікується.",
         "applying": "Імпорт · пачка {batch} з {batches} · {done} з {total} рядків",
         "stopped": "Імпорт зупинено: {reason}. Імпортовані раніше рядки збережено.",
@@ -820,16 +819,31 @@
             "linkNotAllowed": "{what}: посилання «{href}» не дозволене",
             "linkTarget": "{what}: target у <a> може бути лише _blank",
             "linkInside": "{what}: посилання всередині посилання",
-            "tagNotAllowed": "{what}: <{tag}> не дозволено (p, br, strong, b, em, i, a)",
+            "tagNotAllowed": "{subject} містить недозволений тег <{tag}>. Дозволені теги: <p>, <br>, <strong>, <b>, <em>, <i>, <a>, <span style=\"color: #RRGGBB\">",
             "tagNotClosed": "{what}: <{tag}> не закрито",
-            "tagMismatch": "{what}: </{tag}> не закриває <{open}>"
+            "tagMismatch": "{what}: </{tag}> не закриває <{open}>",
+            "spanColor": "{what}: <span> приймає лише style=\"color: #RRGGBB\""
           }
         }
       },
       "schemaBlocked": "Тексти сайту й колекції показуються, лише коли схема цієї збірки актуальна в базі. Зараз ні, а в сервера немає секретного ключа, щоб її оновити. Сторінки працюють як звичайно.",
       "schemaBlockedStale": "Схема в базі належить новішій версії сайту. Перезавантажте сторінку, щоб побачити тексти сайту й колекції.",
       "leaveUnsaved": "Деякі тексти не збережено (помилка або конфлікт). Усе одно залишити сторінку?",
-      "refreshFailed": "Готово, але екран не зміг перезавантажитися. Перезавантажте сторінку, щоб побачити актуальний стан."
+      "refreshFailed": "Готово, але екран не зміг перезавантажитися. Перезавантажте сторінку, щоб побачити актуальний стан.",
+      "reviewDrafts": "Переглянути чернетки ({count})",
+      "reviewTitle": "Чернетки · {name}",
+      "reviewChangesTitle": "Чернетки",
+      "readyTitle": "Готові до публікації ({count})",
+      "openEditor": "Відкрити редактор",
+      "publishNone": "Опублікувати",
+      "blockedReasons": {
+        "entry_off_site": "Неопублікований запис",
+        "other_changes": "Містить інші зміни",
+        "open_in_editor": "Зараз відкрито в редакторі",
+        "schema": "Схема сайту не оновлена",
+        "permission": "Публікує власник або адміністратор"
+      },
+      "reviewDraftsNone": "Переглянути чернетки"
     },
     "submissions": {
       "title": "Заявки",

@@ -564,7 +564,7 @@
       "notSaved": "Not saved: leave the field again to retry",
       "schemaUnavailable": "Site texts and collections are unavailable: the server cannot update the site schema (the secret key is not set). Pages can still be edited.",
       "schemaStale": "The site was updated to a newer version. Reload the page to edit site texts and update the fields of pages.",
-      "blockedTitle": "Have a draft, but are published in their editor",
+      "blockedTitle": "Requires editor ({count})",
       "kindPage": "Page",
       "untitled": "Untitled",
       "reasons": {
@@ -686,7 +686,7 @@
         "tooLarge": "{rows} texts are more than one file can import (50 000 rows, 10 MB). Choose fewer pages or collections.",
         "copyPrompt": "Copy instructions for a translator or AI",
         "promptCopied": "Copied",
-        "prompt": "You translate website texts from {from} to {to}. The file is CSV with the columns id, context, original, {code}. Fill in only the {code} column. Do not change, add, remove or reorder rows; do not change id, context or original. Keep the meaning, tone and length close to the original and follow the hints in context (for example \"up to 120 characters\"). If original contains HTML, keep exactly the same tags (<p>, <br>, <strong>, <em>, <a href=\"…\">) and attributes, translate only the text between them, never add other tags or attributes, never change links. Do not translate placeholders in curly braces like {name} or {count}. Leave a cell empty if you are not sure. Return the whole file as CSV in UTF-8 with the same header.",
+        "prompt": "You translate website texts from {from} to {to}. The file is CSV with the columns id, context, original, {code}. Fill in only the {code} column. Do not change, add, remove or reorder rows; do not change id, context or original. Keep the meaning, tone and length close to the original and follow the hints in context (for example \"up to 120 characters\"). If original contains HTML, keep exactly the same tags (<p>, <br>, <strong>, <em>, <a href=\"…\">, <span style=\"color: #RRGGBB\">) and attributes, translate only the text between them, never add other tags or attributes, never change links or colors; keep each link, bold, italic and color around the words that mean the same. Do not translate placeholders in curly braces like {name} or {count}. Leave a cell empty if you are not sure. Return the whole file as CSV in UTF-8 with the same header.",
         "discoveryStatus": {
           "busy": "another tab is updating its fields",
           "changed": "the page changed while its fields were updated",
@@ -707,7 +707,6 @@
         "fileTooLarge": "The file is over 10 MB: export fewer texts at a time.",
         "noRows": "No rows to import",
         "overwrite": "Overwrite existing translations ({count})",
-        "overwriteHint": "Off: rows whose language already has a translation are skipped. On: they are replaced, unless the translation changed after this check.",
         "reviewNote": "Import checks every row again: what changed since this check is not overwritten. Texts go into drafts; nothing is published.",
         "applying": "Importing · batch {batch} of {batches} · {done} of {total} rows",
         "stopped": "The import stopped: {reason}. The rows imported before are kept.",
@@ -820,16 +819,31 @@
             "linkNotAllowed": "{what}: the link \"{href}\" is not allowed",
             "linkTarget": "{what}: the target of <a> can only be _blank",
             "linkInside": "{what}: a link inside a link",
-            "tagNotAllowed": "{what}: <{tag}> is not allowed (p, br, strong, b, em, i, a)",
+            "tagNotAllowed": "{subject} contains a tag that is not allowed: <{tag}>. Allowed tags: <p>, <br>, <strong>, <b>, <em>, <i>, <a>, <span style=\"color: #RRGGBB\">",
             "tagNotClosed": "{what}: <{tag}> is not closed",
-            "tagMismatch": "{what}: </{tag}> does not close <{open}>"
+            "tagMismatch": "{what}: </{tag}> does not close <{open}>",
+            "spanColor": "{what}: <span> takes only style=\"color: #RRGGBB\""
           }
         }
       },
       "schemaBlocked": "Site texts and collections are shown only when the schema of this build is current in the database. It is not, and the server has no secret key to update it. Pages work as usual.",
       "schemaBlockedStale": "A newer version of the site holds the schema. Reload the page to see site texts and collections.",
       "leaveUnsaved": "Some texts are not saved (failed or in conflict). Leave this page anyway?",
-      "refreshFailed": "Done, but the screen could not reload. Reload the page to see the current state."
+      "refreshFailed": "Done, but the screen could not reload. Reload the page to see the current state.",
+      "reviewDrafts": "Review drafts ({count})",
+      "reviewTitle": "Drafts · {name}",
+      "reviewChangesTitle": "Drafts",
+      "readyTitle": "Ready to publish ({count})",
+      "openEditor": "Open editor",
+      "publishNone": "Publish",
+      "blockedReasons": {
+        "entry_off_site": "Unpublished entry",
+        "other_changes": "Contains other changes",
+        "open_in_editor": "Open in editor now",
+        "schema": "Site schema not updated",
+        "permission": "Needs an owner or admin"
+      },
+      "reviewDraftsNone": "Review drafts"
     },
     "submissions": {
       "title": "Submissions",

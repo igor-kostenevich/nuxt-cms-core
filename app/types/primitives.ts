@@ -7,6 +7,8 @@
 export type CmsRichTextMark =
   | { type: 'bold' }
   | { type: 'italic' }
+  /** Text colour, `#RRGGBB` only. The name is Tiptap's, for the future colour picker. */
+  | { type: 'textStyle', attrs: { color: string } }
   | { type: 'link', attrs: { href: string, target?: '_blank' | null } }
 
 export type CmsRichTextInline =

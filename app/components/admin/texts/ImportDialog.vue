@@ -205,7 +205,13 @@ function reasonText(reason: string | null) {
 function problemText(code: string, params?: Record<string, string | number> | null) {
   const key = `cms.texts.file.problems.${code}`
   // `what` names the cell ("original" / "translation") in the words of the admin.
-  const words = params && typeof params.what === 'string' ? { ...params, what: t(`cms.texts.file.problems.what.${params.what}`) } : params
+  let words = params
+
+  if (params && typeof params.what === 'string') {
+    const what = t(`cms.texts.file.problems.what.${params.what}`)
+    // `subject`: the same word where it starts a sentence.
+    words = { ...params, what, subject: what.charAt(0).toUpperCase() + what.slice(1) }
+  }
   const text = t(key, words ?? undefined)
   return text === key ? t('cms.texts.file.problems.other') : text
 }
@@ -430,7 +436,6 @@ watch(open, (value) => {
         v-if="existing > 0"
         v-model="overwrite"
         :label="t('cms.texts.file.overwrite', { count: formatCount(existing) })"
-        :hint="t('cms.texts.file.overwriteHint')"
       />
 
       <div class="file-import__bar">
