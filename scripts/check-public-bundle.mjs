@@ -68,6 +68,8 @@ const MARKERS = [
   { name: 'field discovery (cms_fields_discover_claim)', pattern: 'cms_fields_discover_claim', expected: true },
   { name: 'discovery message', pattern: 'cms:discovered', expected: true },
   { name: 'rich text input', pattern: 'rich-input__content', expected: true },
+  // 018: the colour picker of rich text (vanilla-colorful, a lazy chunk).
+  { name: 'colour picker (vanilla-colorful)', pattern: 'hex-color-picker', expected: true },
   // 013: Chart.js of the Analytics screen (AdminLineChart, a lazy admin chunk).
   { name: 'Chart.js', pattern: 'Failed to create chart', expected: true },
 ]

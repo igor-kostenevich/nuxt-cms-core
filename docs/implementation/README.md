@@ -49,6 +49,7 @@
 | 015 | Решта Admin + Configuration growth | 4 | `todo` | — |
 | 017 | Custom Admin Extensions (після 015, до першого publish) | 4 | `todo` | — |
 | 016 | CLI / Updates / Deploy / Publishing | 5 | `todo` | — |
+| 018 | Rich Text: Text Color Picker (мала задача) | — | `done` | [018](./018-text-color-picker.md) |
 
 ---
 
@@ -208,3 +209,9 @@ Playground маршрутизує `/[[locale]]` сам: Core дає лише д�
   множинний фільтр статусу; знятий із сайту запис — «Чернетка».
 - Public: `useCmsEntry` / `useCmsEntries`, `<CmsEntries>` (Automatic / Manual); Edit Mode записів за UUID.
 - Media usage і події Activity для записів.
+
+### 018 — Rich Text: Text Color Picker
+
+- Кнопка «A» з кольоровим підкресленням у тулбарі rich text: picker, HEX, до 8 останніх кольорів, стандартний
+  колір. Один компонент для «Текстів», Edit Mode і форм записів. Формат, SQL, renderer і CSV не змінювались.
+

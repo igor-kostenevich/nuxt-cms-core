@@ -4,12 +4,13 @@ import { useAdminI18n } from '../../admin/useAdminI18n'
 import { useEditor } from '../inject'
 import type { FieldRegistration } from '../kinds'
 import { useRichTextFormat } from '../rich-text-editor'
+import RichTextColor from '../RichTextColor.vue'
 import FieldCounter from './FieldCounter.vue'
 import ResetButton from './ResetButton.vue'
 import TranslationNote from './TranslationNote.vue'
 
 // Formatting toolbar above a rich text field: only what the stored format
-// supports (bold, italic, link; MASTER_PLAN C-49). Format buttons keep the
+// supports (bold, italic, link, text colour; MASTER_PLAN C-49, 018). Format buttons keep the
 // text selection: mousedown is prevented so the editor does not lose focus.
 // The commands are shared with the Texts screen (rich-text-editor.ts).
 const props = defineProps<{
@@ -19,8 +20,8 @@ const props = defineProps<{
 const { t } = useAdminI18n()
 const { engine } = useEditor()
 const editor = computed(() => props.field.api.editor)
-const { active, length, toggleBold, toggleItalic, unlink, linkOpen, href, hrefError, linkForm: form, openLink, closeLink, applyLink }
-  = useRichTextFormat(editor)
+const format = useRichTextFormat(editor)
+const { active, length, toggleBold, toggleItalic, unlink, linkOpen, href, hrefError, linkForm: form, openLink, closeLink, applyLink } = format
 const issue = computed(() => engine.issues.value.find(item => item.fieldId === props.field.id))
 </script>
 
@@ -57,6 +58,7 @@ const issue = computed(() => engine.issues.value.find(item => item.fieldId === p
           aria-hidden="true"
         />
       </AdminButton>
+      <RichTextColor :format="format" />
       <span
         class="ed-mini__divider"
         aria-hidden="true"

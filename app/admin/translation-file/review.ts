@@ -83,6 +83,45 @@ export function readableText(value: CmsTextValue): string {
     .join('\n')
 }
 
+/**
+ * A rich text document cut to `max` characters of text, its formatting kept:
+ * Review shows formatting (bold, italic, a link, a colour) as short as the
+ * plain text it showed before. Paragraphs past the limit are dropped; `…` ends
+ * a cut text.
+ */
+export function shortRichText(doc: CmsRichTextValue, max = 240): CmsRichTextValue {
+  let left = max
+  const content: CmsRichTextValue['content'] = []
+
+  for (const paragraph of doc.content ?? []) {
+    if (left <= 0) {
+      break
+    }
+
+    const nodes: NonNullable<NonNullable<CmsRichTextValue['content']>[number]['content']> = []
+
+    for (const node of paragraph.content ?? []) {
+      if (left <= 0) {
+        break
+      }
+
+      if (node.type === 'hardBreak') {
+        nodes.push(node)
+        continue
+      }
+
+      const chars = [...node.text]
+      const text = chars.length > left ? `${chars.slice(0, left).join('')}…` : node.text
+      left -= chars.length
+      nodes.push({ ...node, text })
+    }
+
+    content.push(nodes.length > 0 ? { type: 'paragraph', content: nodes } : { type: 'paragraph' })
+  }
+
+  return { type: 'doc', content }
+}
+
 export type ReportStatus = 'applied' | 'already_applied' | 'conflict' | 'skipped' | 'failed' | 'not_sent' | 'unconfirmed'
 
 export interface ReportRow {

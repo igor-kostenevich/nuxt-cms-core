@@ -52,6 +52,7 @@
     "google-auth-library": "^11.3.4",
     "htmlparser2": "^12.0.0",
     "papaparse": "^5.7.1",
+    "vanilla-colorful": "^0.7.2",
     "vee-validate": "^4.15.1"
   },
   "devDependencies": {

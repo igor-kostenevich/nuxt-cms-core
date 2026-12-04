@@ -7,6 +7,7 @@ import { stableStringify } from '../primitives/paths'
 import { useAdminI18n } from '../admin/useAdminI18n'
 import { normalizeRichText } from './rich-text'
 import { richTextExtensions, useRichTextFormat } from './rich-text-editor'
+import RichTextColor from './RichTextColor.vue'
 
 /**
  * A rich text field of an admin form (010c-3, the Texts screen): the editor
@@ -123,6 +124,7 @@ function leaveToolbar(event: FocusEvent) {
     setTimeout(() => {
       if (!rootEl.value?.contains(document.activeElement)) {
         linkOpen.value = false
+        format.closeColor(false)
       }
     })
   }
@@ -175,6 +177,10 @@ function leaveToolbar(event: FocusEvent) {
             aria-hidden="true"
           />
         </AdminButton>
+        <RichTextColor
+          :format="format"
+          :disabled="disabled"
+        />
         <AdminButton
           variant="ghost"
           size="xs"
@@ -350,6 +356,11 @@ function leaveToolbar(event: FocusEvent) {
 
 .rich-input :deep(.rich-input__content p + p) {
   margin-top: var(--cms-space-2);
+}
+
+/* Text a white field would hide (a white or very light colour): a faint outline, here only. */
+.rich-input :deep(.rich-input__content [data-cms-color-light]) {
+  text-shadow: 0 0 1px rgb(0 0 0 / 60%);
 }
 
 .rich-input :deep(.rich-input__content a) {

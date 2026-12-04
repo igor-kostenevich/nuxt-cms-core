@@ -9,7 +9,7 @@ import { adminErrorKey } from '../../../admin/error-key'
 import { CmsDataError } from '../../../data/errors'
 import { FILE_LIMITS, type ImportProblem, type ReadFile } from '../../../admin/translation-file/file'
 import FilePager from './FilePager.vue'
-import { readableText } from '../../../admin/translation-file/review'
+import ReviewValue from './ReviewValue.vue'
 import {
   CancelledError,
   categoryOf,
@@ -183,12 +183,6 @@ function rowLabel(row: ReviewRow) {
   }
 
   return t(`cms.texts.file.status.${row.status}`)
-}
-
-/** A text for the screen: its words, short. Never HTML. */
-function shownText(value: ReviewRow['value']) {
-  const text = readableText(value)
-  return text.length > 240 ? `${text.slice(0, 240)}…` : text
 }
 
 function reasonText(reason: string | null) {
@@ -486,12 +480,12 @@ watch(open, (value) => {
             v-if="categoryOf(row, overwrite) === 'new' || categoryOf(row, overwrite) === 'replace'"
             class="file-import__texts"
           >
-            <span class="file-import__original">{{ shownText(row.original) }}</span>
-            <span class="file-import__new">{{ shownText(row.value) }}</span>
+            <span class="file-import__original"><ReviewValue :value="row.original" /></span>
+            <span class="file-import__new"><ReviewValue :value="row.value" /></span>
             <span
               v-if="categoryOf(row, overwrite) === 'replace'"
               class="file-import__was"
-            >{{ t('cms.texts.file.current') }}: {{ shownText(row.previous) }}</span>
+            >{{ t('cms.texts.file.current') }}: <ReviewValue :value="row.previous" /></span>
           </span>
           <span
             v-else
@@ -501,11 +495,11 @@ watch(open, (value) => {
             <span
               v-if="row.status === 'exists'"
               class="file-import__was"
-            >{{ t('cms.texts.file.current') }}: {{ shownText(row.previous) }} → {{ shownText(row.value) }}</span>
+            >{{ t('cms.texts.file.current') }}: <ReviewValue :value="row.previous" /> → <ReviewValue :value="row.value" /></span>
             <span
               v-else-if="row.value !== null && row.status !== 'file'"
               class="file-import__was"
-            >{{ shownText(row.value) }}</span>
+            ><ReviewValue :value="row.value" /></span>
           </span>
         </div>
       </div>

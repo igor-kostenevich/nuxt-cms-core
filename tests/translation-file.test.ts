@@ -470,3 +470,21 @@ describe('text colour in a file (HTML subset)', () => {
     }
   })
 })
+
+describe('a rich text in Review', () => {
+  it('is cut to 240 characters with its formatting kept', async () => {
+    const { shortRichText } = await import('../app/admin/translation-file/review')
+    const color = { type: 'textStyle', attrs: { color: '#ff5733' } } as const
+    const doc: CmsRichTextValue = { type: 'doc', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'ab', marks: [{ type: 'bold' }] }, { type: 'text', text: 'cdef', marks: [color] }] },
+      { type: 'paragraph', content: [{ type: 'text', text: 'second' }] },
+    ] }
+
+    expect(shortRichText(doc, 4)).toEqual({ type: 'doc', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'ab', marks: [{ type: 'bold' }] }, { type: 'text', text: 'cd…', marks: [color] }] },
+    ] })
+    expect(shortRichText(doc, 100)).toEqual(doc)
+    expect(shortRichText({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '😀😀😀' }] }] }, 2).content![0]!.content)
+      .toEqual([{ type: 'text', text: '😀😀…' }])
+  })
+})

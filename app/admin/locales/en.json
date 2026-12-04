@@ -235,7 +235,13 @@
         "italic": "Italic",
         "link": "Link",
         "unlink": "Remove link",
-        "linkPrompt": "Link address"
+        "linkPrompt": "Link address",
+        "color": "Text color",
+        "colorPicker": "Choose a text color",
+        "colorHex": "Color, HEX",
+        "colorInvalid": "Format #RRGGBB",
+        "colorRecent": "Recent colors",
+        "colorDefault": "Default color"
       },
       "image": {
         "replace": "Replace image",

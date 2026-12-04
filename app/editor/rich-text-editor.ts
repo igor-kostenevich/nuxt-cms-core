@@ -1,9 +1,10 @@
-import { computed, nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch, type Ref } from 'vue'
 import { Mark, type Editor } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 import { useAdminI18n } from '../admin/useAdminI18n'
 import { toSafeHref } from '../primitives/link'
 import { richTextColor } from '../primitives/rich-text'
+import { colorAt, colorTarget, colorTransaction, isLightColor, type ColorTarget } from './text-color'
 
 /**
  * The rich text editor of Core, shared by Edit Mode (EditableRichText and its
@@ -15,8 +16,8 @@ import { richTextColor } from '../primitives/rich-text'
  */
 
 /**
- * The text colour of the stored format: kept and shown, not yet chosen in the
- * toolbar. Only a span this editor wrote is read back (`data-cms-color`), so
+ * The text colour of the stored format (C-49), chosen with RichTextColor
+ * (018). Only a span this editor wrote is read back (`data-cms-color`), so
  * pasted pages bring no colours of their own.
  */
 const TextColor = Mark.create({
@@ -28,7 +29,13 @@ const TextColor = Mark.create({
         parseHTML: element => richTextColor(element.getAttribute('data-cms-color')),
         renderHTML: (attributes) => {
           const color = richTextColor(attributes.color)
-          return color ? { 'style': `color: ${color}`, 'data-cms-color': color } : {}
+
+          if (!color) {
+            return {}
+          }
+
+          // `data-cms-color-light`: the Texts screen outlines text a white field would hide.
+          return { 'style': `color: ${color}`, 'data-cms-color': color, 'data-cms-color-light': isLightColor(color) ? '' : null }
         },
       },
     }
@@ -80,8 +87,8 @@ export function richTextExtensions(options: { undo: boolean }) {
 
 /**
  * Formatting commands and state of one editor: bold, italic, a link (with
- * its address checked as on the site), the length of the text. The toolbar
- * markup is the caller's.
+ * its address checked as on the site), the text colour, the length of the
+ * text. The toolbar markup is the caller's.
  */
 export function useRichTextFormat(editor: Ref<Editor | null | undefined>) {
   const { t } = useAdminI18n()
@@ -96,13 +103,26 @@ export function useRichTextFormat(editor: Ref<Editor | null | undefined>) {
       return
     }
 
-    const bump = () => {
+    const bump = ({ transaction }: { transaction: { docChanged: boolean } }) => {
       tick.value++
+
+      // The text the colour was chosen for is not there any more: never apply it elsewhere.
+      if (transaction.docChanged) {
+        closeColor(false)
+      }
     }
+    const destroyed = () => closeColor(false)
 
     instance.on('transaction', bump)
-    detach = () => instance.off('transaction', bump)
+    instance.on('destroy', destroyed)
+    detach = () => {
+      instance.off('transaction', bump)
+      instance.off('destroy', destroyed)
+    }
   }, { immediate: true })
+
+  // Another editor (a field reused, another field of Edit Mode): what was chosen is not for it.
+  watch(editor, () => closeColor(false))
 
   onBeforeUnmount(() => detach?.())
 
@@ -132,6 +152,7 @@ export function useRichTextFormat(editor: Ref<Editor | null | undefined>) {
   const linkForm = ref<HTMLFormElement | null>(null)
 
   async function openLink() {
+    closeColor(false)
     href.value = (editor.value?.getAttributes('link').href as string | undefined) ?? ''
     linkOpen.value = true
     await nextTick()
@@ -161,9 +182,87 @@ export function useRichTextFormat(editor: Ref<Editor | null | undefined>) {
     linkOpen.value = false
   }
 
+  // ── Text colour (018) ──────────────────────────────────────────────
+  const colorOpen = ref(false)
+  /** The document and selection the picker was opened for; a colour lands there or nowhere. */
+  const colorFor = shallowRef<ColorTarget | null>(null)
+
+  /** The colour at the selection: of the next typed text when it is empty. Null: none or mixed. */
+  const color = computed(() => {
+    void tick.value
+    const state = editor.value?.state
+    return state ? colorAt(state) : null
+  })
+
+  /** Opens the picker for the selection as it is now. Reads only: no transaction, no draft. */
+  function openColor() {
+    const instance = editor.value
+
+    if (!instance?.isEditable) {
+      return
+    }
+
+    linkOpen.value = false
+    colorFor.value = colorTarget(instance.state)
+    colorOpen.value = true
+  }
+
+  /** Closes the picker; `refocus` gives focus back to the text (not after a click elsewhere). */
+  function closeColor(refocus = true) {
+    if (!colorOpen.value) {
+      return
+    }
+
+    colorOpen.value = false
+    colorFor.value = null
+
+    if (refocus) {
+      editor.value?.commands.focus()
+    }
+  }
+
+  /**
+   * A colour (null: the default) on the text the picker was opened for. A
+   * change of the document, the selection or the field since then closes it
+   * without applying. The same colour makes no transaction, so no write; an
+   * empty selection changes only stored marks, which write nothing either.
+   */
+  function applyColor(value: string | null) {
+    const instance = editor.value
+    const target = colorFor.value
+
+    if (!instance || !target || !instance.isEditable) {
+      closeColor(false)
+      return false
+    }
+
+    const tr = colorTransaction(instance.state, target, value)
+
+    if (tr === 'stale') {
+      closeColor(false)
+      return false
+    }
+
+    // Closed first: the dispatch below changes the document, which closes a picker still open.
+    colorOpen.value = false
+    colorFor.value = null
+
+    if (tr) {
+      instance.view.dispatch(tr)
+    }
+
+    instance.commands.focus()
+    return true
+  }
+
   return {
     active,
     length,
+    color,
+    colorOpen,
+    openColor,
+    closeColor,
+    applyColor,
     toggleBold: () => editor.value?.chain().focus().toggleBold().run(),
     toggleItalic: () => editor.value?.chain().focus().toggleItalic().run(),
     unlink: () => editor.value?.chain().focus().extendMarkRange('link').unsetLink().run(),

@@ -235,7 +235,13 @@
         "italic": "Курсив",
         "link": "Посилання",
         "unlink": "Прибрати посилання",
-        "linkPrompt": "Адреса посилання"
+        "linkPrompt": "Адреса посилання",
+        "color": "Колір тексту",
+        "colorPicker": "Вибір кольору тексту",
+        "colorHex": "Колір, HEX",
+        "colorInvalid": "Формат #RRGGBB",
+        "colorRecent": "Останні кольори",
+        "colorDefault": "Стандартний колір"
       },
       "image": {
         "replace": "Замінити зображення",
