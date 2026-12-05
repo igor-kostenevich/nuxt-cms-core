@@ -40,6 +40,11 @@ const props = defineProps<{
 }>()
 
 const open = defineModel<boolean>('open', { required: true })
+
+const emit = defineEmits<{
+  /** Import went through with nothing to look at: the dialog closes, the screen says so (a toast). */
+  imported: [result: { locale: string, count: number }]
+}>()
 const { t, locale: adminLocale } = useAdminI18n()
 // Built here, so the CSV and HTML parsers load with this dialog only.
 const file = useAdminTranslationFile(props.screen, props.discovery, t, () => adminLocale.value)
@@ -280,6 +285,12 @@ async function importFile() {
   reportPage.value = 0
   reportFilter.value = 'problems'
   step.value = 'complete'
+
+  // Nothing to look at (no stop, no failed refresh, no row that needs a look): no report screen.
+  if (!stopped.value && !refreshFailed.value && reportShown.value.length === 0) {
+    emit('imported', { locale: read.value.locale, count: reportCounts.value.applied ?? 0 })
+    open.value = false
+  }
 }
 
 const reportCounts = computed(() => {

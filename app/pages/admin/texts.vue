@@ -790,6 +790,28 @@ const translationLanguages = computed(() => languages.value
   .map(language => ({ code: language.code, name: languageName(language.code) })))
 
 // No Field column (019): the original and the translation share the width; the original is one column.
+/**
+ * A clean import: the screen shows the language imported into, and a toast
+ * leads to Review changes (an import with anything to look at keeps its report).
+ */
+function onImported(result: { locale: string, count: number }) {
+  if (result.locale !== locale.value) {
+    locale.value = result.locale
+  }
+
+  const name = languageName(result.locale)
+
+  if (result.count === 0) {
+    toasts.toast(t('cms.texts.file.importedNone', { name }))
+    return
+  }
+
+  toasts.toast(t('cms.texts.file.imported', { count: formatCount(result.count), name }), {
+    tone: 'success',
+    action: canPublish.value ? { label: t('cms.texts.reviewChangesNone'), run: () => void openReview() } : undefined,
+  })
+}
+
 const columns = computed(() => translating.value ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)')
 
 const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
@@ -1292,6 +1314,7 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
       :languages="translationLanguages"
       :screen="screen"
       :discovery="discovery"
+      @imported="onImported"
     />
 
     <AdminDialog

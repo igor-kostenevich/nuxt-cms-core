@@ -814,7 +814,9 @@
             "tagMismatch": "{what}: </{tag}> does not close <{open}>",
             "spanColor": "{what}: <span> takes only style=\"color: #RRGGBB\""
           }
-        }
+        },
+        "imported": "Imported into drafts: {count} ({name}).",
+        "importedNone": "Nothing changed: the file has the same texts ({name})."
       },
       "schemaBlocked": "Site texts and collections are shown only when the schema of this build is current in the database. It is not, and the server has no secret key to update it. Pages work as usual.",
       "schemaBlockedStale": "A newer version of the site holds the schema. Reload the page to see site texts and collections.",
