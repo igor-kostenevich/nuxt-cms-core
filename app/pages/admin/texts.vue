@@ -6,6 +6,18 @@ import { editorUrl } from '../../admin/edit-path'
 import { adminErrorKey } from '../../admin/error-key'
 import { displayName } from '../../admin/languages'
 import { buildTextRows, formatCount, hasText, humanize, rowSources, textName, type TextRow, type TextRowsSources } from '../../admin/texts-rows'
+import {
+  discardRefused,
+  documentStatus,
+  duplicateOriginals,
+  initialReviewTab,
+  navCounter,
+  readCollapsedGroups,
+  rowNeedsLabel,
+  withSectionStarts,
+  writeCollapsedGroups,
+  type TextsNavGroup,
+} from '../../admin/texts-status'
 import { useAdminDiscovery } from '../../admin/useAdminDiscovery'
 import { useAdminI18n } from '../../admin/useAdminI18n'
 import { useAdminLanguages } from '../../admin/useAdminLanguages'
@@ -161,30 +173,60 @@ onMounted(() => openSelection(selection.value))
 
 // ── Counters ─────────────────────────────────────────────────────────
 
-function counterText(kind: 'page' | 'texts' | 'type', key: string): string {
-  // Counters are about translation: the original shows none.
-  if (!translating.value) {
-    return ''
-  }
-
-  if (kind === 'type' && screen.countingTypes.has(key)) {
-    return '…'
-  }
-
-  const counter = screen.counters[`${kind}:${key}`]
-
-  // Not counted yet: nothing, never 0/0.
-  if (!counter) {
-    return ''
-  }
-
-  return `${formatCount(counter.translated)} / ${formatCount(counter.total)}`
+/**
+ * Counters are about translation (the original shows none): a check once
+ * everything is translated (its exact count in the tooltip), the count while
+ * not, "…" while a type is counted; not counted yet: nothing, never 0/0.
+ */
+function counterOf(kind: 'page' | 'texts' | 'type', key: string) {
+  return navCounter(translating.value, screen.counters[`${kind}:${key}`], kind === 'type' && screen.countingTypes.has(key))
 }
 
-function counterOpen(kind: 'page' | 'texts' | 'type', key: string): boolean {
-  const counter = screen.counters[`${kind}:${key}`]
-  return translating.value && !!counter && counter.translated < counter.total
+// ── Groups of the navigation: collapsed in this browser only ─────────
+
+const collapsed = ref(new Set<TextsNavGroup>())
+
+function storage() {
+  try {
+    return window.localStorage
+  } catch {
+    return null
+  }
 }
+
+function groupOf(value: Selection | null): TextsNavGroup | null {
+  return value?.view === 'page' ? 'pages' : value?.view === 'texts' ? 'texts' : value ? 'types' : null
+}
+
+function toggleGroup(group: TextsNavGroup) {
+  const next = new Set(collapsed.value)
+
+  if (!next.delete(group)) {
+    next.add(group)
+  }
+
+  collapsed.value = next
+  writeCollapsedGroups(storage(), [...next])
+}
+
+/** The group of a document opened from elsewhere (a link, a search hit) shows; not stored. */
+function revealGroup(value: Selection | null) {
+  const group = groupOf(value)
+
+  if (group && collapsed.value.has(group)) {
+    const next = new Set(collapsed.value)
+    next.delete(group)
+    collapsed.value = next
+  }
+}
+
+onMounted(() => {
+  collapsed.value = new Set(readCollapsedGroups(storage()))
+
+  if (typeof route.query.doc === 'string') {
+    revealGroup(selection.value)
+  }
+})
 
 // ── The open document ────────────────────────────────────────────────
 
@@ -204,8 +246,9 @@ const sources = computed<TextRowsSources>(() => {
 
 const rows = computed<TextRow[]>(() => (screen.document.value ? buildTextRows(screen.document.value, sources.value) : []))
 const onlyUntranslated = ref(false)
-const shownRows = computed(() => rows.value.filter(row =>
-  !onlyUntranslated.value || !translating.value || (row.unit.counted && !hasText(screen.valueOf(row.unit)))))
+// Section headers follow the rows shown: a filtered first row keeps its header over the rest.
+const shownRows = computed(() => withSectionStarts(rows.value.filter(row =>
+  !onlyUntranslated.value || !translating.value || (row.unit.counted && !hasText(screen.valueOf(row.unit))))))
 
 watch(translating, (value) => {
   if (!value) {
@@ -219,6 +262,13 @@ function rowName(row: TextRow): string {
 
 function rowSub(row: TextRow): string | null {
   return screen.document.value?.kind === 'texts' && row.meta.context ? row.unit.address : null
+}
+
+/** Originals more than one text of the document has: those rows say their name. */
+const duplicates = computed(() => duplicateOriginals(rows.value))
+
+function rowLabelled(row: TextRow): boolean {
+  return rowNeedsLabel(screen.document.value?.kind ?? 'page', row, duplicates.value)
 }
 
 const documentTitle = computed(() => {
@@ -358,6 +408,7 @@ function hitName(hit: CmsTextsSearchHit) {
 
 function openHit(target: CmsTextsTarget, address: string) {
   screen.query.value = ''
+  revealGroup(selectionOf(target))
   select(selectionOf(target), address)
 }
 
@@ -406,51 +457,61 @@ async function pruneUnconfirmed() {
   }
 }
 
-type DocumentAction = 'refresh' | 'prune' | 'discard' | 'restore' | 'history'
+/** The draft of the open document in the drafts list of its language, once that list is this language's answer. */
+const openDraft = computed(() => {
+  const shown = screen.loaded.value
 
-const documentMenu = computed(() => {
-  const items: { key: DocumentAction, label: string, danger?: boolean }[] = []
-  const current = screen.document.value
-
-  if (current && canEdit.value && !readOnlyReason.value) {
-    if (current.kind === 'texts') {
-      items.push({ key: 'restore', label: t('cms.texts.restore') })
-    }
-
-    if (current.draftUpdatedAt) {
-      items.push({ key: 'discard', label: t('cms.texts.discard'), danger: true })
-    }
+  if (!shown || shown.locale !== locale.value || screen.draftsStatus.value !== 'ready') {
+    return null
   }
 
-  // Pages and entries keep their history in their editor (no copy of it here).
-  if (current && current.kind !== 'texts' && editorLink.value) {
-    items.push({ key: 'history', label: t('cms.texts.historyInEditor') })
-  }
-
-  if (selection.value?.view === 'page' && canEdit.value) {
-    items.push({ key: 'refresh', label: t('cms.texts.discovery.refresh') })
-
-    if ((pageScan.value?.unconfirmed ?? 0) > 0) {
-      items.push({ key: 'prune', label: t('cms.texts.discovery.prune') })
-    }
-  }
-
-  return items
+  const key = targetKey(shown.target)
+  return screen.drafts.value.find(draft => targetKey(draft.target) === key) ?? null
 })
 
-function onDocumentMenu(key: string) {
-  if (key === 'refresh') {
-    refreshFields()
-  } else if (key === 'prune') {
-    void pruneUnconfirmed()
-  } else if (key === 'discard') {
-    discardOpen.value = true
-  } else if (key === 'restore') {
-    void openRestore()
-  } else if (key === 'history' && editorLink.value) {
-    void navigateTo(editorLink.value)
-  }
+/**
+ * The draft of this language can be dropped here: the published texts show
+ * again. Not offered when the server already refuses it for good (changes from
+ * an editor, an entry never published in its original, 019); the server
+ * checks every Discard anyway.
+ */
+const canDiscard = computed(() => Boolean(screen.document.value?.draftUpdatedAt && canEdit.value && !readOnlyReason.value
+  && !discardRefused(openDraft.value)))
+
+/** The one status next to the title (019): the save of its texts first, then the document as stored. */
+const status = computed(() => {
+  const shown = screen.loaded.value
+  const key = shown ? targetKey(shown.target) : null
+  const wanted = screen.documentTarget.value
+  // While another document or language loads, the one still on screen says nothing about it.
+  const current = shown && wanted && key === targetKey(wanted) && shown.locale === locale.value
+
+  return documentStatus({
+    save: screen.documentSaveState.value,
+    document: current ? screen.document.value : null,
+    draft: openDraft.value,
+    translating: shown ? shown.locale !== defaultLocale.value : translating.value,
+  })
+})
+
+const STATUS_ICONS: Record<NonNullable<typeof status.value>, string> = {
+  published: 'lucide:circle-check',
+  draft: 'lucide:circle-dot',
+  saving: 'lucide:loader',
+  error: 'lucide:circle-alert',
+  conflict: 'lucide:circle-alert',
+  unpublished: 'lucide:circle-dashed',
+  untranslated: 'lucide:circle-dashed',
 }
+
+function statusHint(value: NonNullable<typeof status.value>): string | undefined {
+  return value === 'published' || value === 'draft' || value === 'unpublished' || value === 'untranslated'
+    ? t(`cms.texts.statusHint.${value}`)
+    : undefined
+}
+
+/** Site texts keep their history here (pages and entries in their editor). */
+const canRestore = computed(() => screen.document.value?.kind === 'texts' && canEdit.value && !readOnlyReason.value)
 
 // ── Discard / Restore ────────────────────────────────────────────────
 
@@ -563,42 +624,38 @@ function scanOpenType(type: string | null) {
 
 watch(openType, scanOpenType)
 
-// ── Publish ──────────────────────────────────────────────────────────
+// ── Review changes: one dialog for every unpublished document (019) ──
 
 const publishOpen = ref(false)
-/** The button whose dialog is being prepared. */
-const preparing = ref<'review' | 'publish' | null>(null)
+const preparing = ref(false)
 const publishing = ref(false)
 const chosen = reactive<Record<string, boolean>>({})
+const reviewTab = ref<'ready' | 'blocked'>('ready')
 
+// Which drafts the Texts screen can publish is the server's answer (`publishReason`).
 const publishable = computed(() => screen.drafts.value.filter(draft => draft.publishReason === null))
 const blocked = computed(() => screen.drafts.value.filter(draft => draft.publishReason !== null))
 const chosenDrafts = computed(() => publishable.value.filter(draft => chosen[targetKey(draft.target)]))
-/** What the dialog was opened for: every draft, or only the ones to publish. */
-const dialogMode = ref<'review' | 'publish'>('review')
+/** The count is shown only when the list is this language's latest answer (not while it loads or after a failure). */
+const draftsKnown = computed(() => screen.draftsStatus.value === 'ready')
 
-// Both buttons are always there; a count appears when there is something to count.
-const reviewButton = computed(() => screen.drafts.value.length > 0
-  ? t('cms.texts.reviewDrafts', { count: screen.drafts.value.length })
-  : t('cms.texts.reviewDraftsNone'))
+const reviewButton = computed(() => draftsKnown.value && screen.drafts.value.length > 0
+  ? t('cms.texts.reviewChanges', { count: formatCount(screen.drafts.value.length) })
+  : t('cms.texts.reviewChangesNone'))
 
-const publishButton = computed(() => publishable.value.length > 0
-  ? t('cms.texts.publishChanges', { count: publishable.value.length })
-  : t('cms.texts.publishChangesTitle'))
+/** Off only when it is known there is nothing: no drafts and no text still saving into one. */
+const reviewDisabled = computed(() => draftsKnown.value && screen.drafts.value.length === 0 && screen.saveState.value === 'saved')
 
-const publishDialogTitle = computed(() => {
-  if (dialogMode.value === 'review') {
-    return translating.value
-      ? t('cms.texts.reviewTitle', { name: languageName(locale.value) })
-      : t('cms.texts.reviewChangesTitle')
-  }
-
-  return translating.value
-    ? t('cms.texts.publishTitle', { name: languageName(locale.value) })
-    : t('cms.texts.publishChangesTitle')
+const allChosen = computed({
+  get: () => publishable.value.length > 0 && chosenDrafts.value.length === publishable.value.length,
+  set: (value: boolean) => {
+    for (const draft of publishable.value) {
+      chosen[targetKey(draft.target)] = value
+    }
+  },
 })
 
-const showBlocked = computed(() => dialogMode.value === 'review' && blocked.value.length > 0)
+const someChosen = computed(() => chosenDrafts.value.length > 0 && chosenDrafts.value.length < publishable.value.length)
 
 /** The editor of a draft this screen cannot publish; site texts have none. */
 function draftEditorLink(draft: CmsTextsDraft) {
@@ -620,7 +677,7 @@ function draftLabel(draft: CmsTextsDraft) {
     return pageItems.value.find(page => 'page' in draft.target && page.key === draft.target.page)?.label ?? draft.label ?? ''
   }
 
-  return draft.label ?? t('cms.texts.untitled')
+  return draft.label || t('cms.texts.untitled')
 }
 
 function draftKind(draft: CmsTextsDraft) {
@@ -634,8 +691,8 @@ function draftKind(draft: CmsTextsDraft) {
  * autosave settles, the drafts reload. A text that failed or is in conflict
  * stops here, so Publish never goes out without it.
  */
-async function openPublish(mode: 'review' | 'publish') {
-  preparing.value = mode
+async function openReview() {
+  preparing.value = true
 
   try {
     if (document.activeElement instanceof HTMLElement) {
@@ -649,7 +706,7 @@ async function openPublish(mode: 'review' | 'publish') {
       return
     }
 
-    if ((mode === 'publish' ? publishable.value : screen.drafts.value).length === 0) {
+    if (screen.drafts.value.length === 0) {
       toasts.toast(t('cms.texts.nothingToPublish'))
       return
     }
@@ -658,17 +715,36 @@ async function openPublish(mode: 'review' | 'publish') {
       Reflect.deleteProperty(chosen, key)
     }
 
+    // Every document that can be published is chosen at first.
     for (const draft of publishable.value) {
       chosen[targetKey(draft.target)] = true
     }
 
-    dialogMode.value = mode
+    reviewTab.value = initialReviewTab(publishable.value.length, blocked.value.length)
     publishOpen.value = true
   } catch (cause) {
     toasts.toast(t(adminErrorKey(cause)), { tone: 'error' })
   } finally {
-    preparing.value = null
+    preparing.value = false
   }
+}
+
+// The lists change under the open dialog (a publish, a refresh): a tab left empty gives way to the other.
+watch([() => publishable.value.length, () => blocked.value.length], ([ready, other]) => {
+  if ((reviewTab.value === 'ready' && ready === 0 && other > 0) || (reviewTab.value === 'blocked' && other === 0)) {
+    reviewTab.value = initialReviewTab(ready, other)
+  }
+})
+
+/** Arrow keys move between the two tabs (the WAI-ARIA tabs pattern). */
+function onTabKey(event: KeyboardEvent) {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'Home' && event.key !== 'End') {
+    return
+  }
+
+  event.preventDefault()
+  reviewTab.value = reviewTab.value === 'ready' ? 'blocked' : 'ready'
+  void nextTick(() => document.getElementById(`texts-review-tab-${reviewTab.value}`)?.focus())
 }
 
 async function publish() {
@@ -713,9 +789,8 @@ const translationLanguages = computed(() => languages.value
   .filter(language => language.code !== defaultLocale.value)
   .map(language => ({ code: language.code, name: languageName(language.code) })))
 
-const columns = computed(() => translating.value
-  ? 'minmax(8rem, 14rem) minmax(0, 1fr) minmax(0, 1.15fr)'
-  : 'minmax(8rem, 14rem) minmax(0, 1fr)')
+// No Field column (019): the original and the translation share the width; the original is one column.
+const columns = computed(() => translating.value ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)')
 
 const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
 </script>
@@ -788,23 +863,13 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
             />
             <AdminButton
               class="texts__release"
-              variant="secondary"
-              size="sm"
-              :disabled="screen.drafts.value.length === 0 && screen.saveState.value === 'saved'"
-              :loading="preparing === 'review'"
-              @click="openPublish('review')"
-            >
-              {{ reviewButton }}
-            </AdminButton>
-            <AdminButton
-              class="texts__release"
               variant="primary"
               size="sm"
-              :disabled="publishable.length === 0 && screen.saveState.value === 'saved'"
-              :loading="preparing === 'publish'"
-              @click="openPublish('publish')"
+              :disabled="reviewDisabled"
+              :loading="preparing"
+              @click="openReview"
             >
-              {{ publishButton }}
+              {{ reviewButton }}
             </AdminButton>
           </template>
         </div>
@@ -837,60 +902,109 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
           class="texts-nav"
           :aria-label="t('cms.texts.groups')"
         >
-          <p class="texts-nav__title">
-            {{ t('cms.texts.pages') }}
-          </p>
-          <button
-            v-for="item in pageItems"
-            :key="item.key"
-            type="button"
-            class="texts-nav__item"
-            :aria-current="selection?.view === 'page' && selection.key === item.key ? 'true' : undefined"
-            @click="select({ view: 'page', key: item.key })"
-          >
-            <span class="texts-nav__name">{{ item.label }}</span>
-            <span
-              class="texts-nav__count"
-              :class="{ 'texts-nav__count--open': counterOpen('page', item.key) }"
-            >{{ counterText('page', item.key) }}</span>
-          </button>
+          <template v-if="true">
+            <h3 class="texts-nav__title">
+              <button
+                type="button"
+                class="texts-nav__toggle"
+                :aria-expanded="!collapsed.has('pages')"
+                aria-controls="texts-nav-pages"
+                @click="toggleGroup('pages')"
+              >
+                <Icon
+                  :name="collapsed.has('pages') ? 'lucide:chevron-right' : 'lucide:chevron-down'"
+                  aria-hidden="true"
+                />
+                {{ t('cms.texts.pages') }}
+              </button>
+            </h3>
+            <div
+              v-show="!collapsed.has('pages')"
+              id="texts-nav-pages"
+              class="texts-nav__group"
+            >
+              <button
+                v-for="item in pageItems"
+                :key="item.key"
+                type="button"
+                class="texts-nav__item"
+                :aria-current="selection?.view === 'page' && selection.key === item.key ? 'true' : undefined"
+                @click="select({ view: 'page', key: item.key })"
+              >
+                <span class="texts-nav__name">{{ item.label }}</span>
+                <AdminTextsNavCount :counter="counterOf('page', item.key)" />
+              </button>
+            </div>
+          </template>
 
-          <p class="texts-nav__title">
-            {{ t('cms.texts.siteTexts') }}
-          </p>
-          <button
-            v-for="item in groupItems"
-            :key="item.key"
-            type="button"
-            class="texts-nav__item"
-            :aria-current="selection?.view === 'texts' && selection.key === item.key ? 'true' : undefined"
-            @click="select({ view: 'texts', key: item.key })"
-          >
-            <span class="texts-nav__name">{{ item.label }}</span>
-            <span
-              class="texts-nav__count"
-              :class="{ 'texts-nav__count--open': counterOpen('texts', item.key) }"
-            >{{ counterText('texts', item.key) }}</span>
-          </button>
+          <template v-if="true">
+            <h3 class="texts-nav__title">
+              <button
+                type="button"
+                class="texts-nav__toggle"
+                :aria-expanded="!collapsed.has('texts')"
+                aria-controls="texts-nav-texts"
+                @click="toggleGroup('texts')"
+              >
+                <Icon
+                  :name="collapsed.has('texts') ? 'lucide:chevron-right' : 'lucide:chevron-down'"
+                  aria-hidden="true"
+                />
+                {{ t('cms.texts.siteTexts') }}
+              </button>
+            </h3>
+            <div
+              v-show="!collapsed.has('texts')"
+              id="texts-nav-texts"
+              class="texts-nav__group"
+            >
+              <button
+                v-for="item in groupItems"
+                :key="item.key"
+                type="button"
+                class="texts-nav__item"
+                :aria-current="selection?.view === 'texts' && selection.key === item.key ? 'true' : undefined"
+                @click="select({ view: 'texts', key: item.key })"
+              >
+                <span class="texts-nav__name">{{ item.label }}</span>
+                <AdminTextsNavCount :counter="counterOf('texts', item.key)" />
+              </button>
+            </div>
+          </template>
 
           <template v-if="typeItems.length > 0">
-            <p class="texts-nav__title">
-              {{ t('cms.texts.collections') }}
-            </p>
-            <button
-              v-for="item in typeItems"
-              :key="item.key"
-              type="button"
-              class="texts-nav__item"
-              :aria-current="openType === item.key ? 'true' : undefined"
-              @click="select({ view: 'type', type: item.key })"
+            <h3 class="texts-nav__title">
+              <button
+                type="button"
+                class="texts-nav__toggle"
+                :aria-expanded="!collapsed.has('types')"
+                aria-controls="texts-nav-types"
+                @click="toggleGroup('types')"
+              >
+                <Icon
+                  :name="collapsed.has('types') ? 'lucide:chevron-right' : 'lucide:chevron-down'"
+                  aria-hidden="true"
+                />
+                {{ t('cms.texts.collections') }}
+              </button>
+            </h3>
+            <div
+              v-show="!collapsed.has('types')"
+              id="texts-nav-types"
+              class="texts-nav__group"
             >
-              <span class="texts-nav__name">{{ item.label }}</span>
-              <span
-                class="texts-nav__count"
-                :class="{ 'texts-nav__count--open': counterOpen('type', item.key) }"
-              >{{ counterText('type', item.key) }}</span>
-            </button>
+              <button
+                v-for="item in typeItems"
+                :key="item.key"
+                type="button"
+                class="texts-nav__item"
+                :aria-current="openType === item.key ? 'true' : undefined"
+                @click="select({ view: 'type', type: item.key })"
+              >
+                <span class="texts-nav__name">{{ item.label }}</span>
+                <AdminTextsNavCount :counter="counterOf('type', item.key)" />
+              </button>
+            </div>
           </template>
 
           <p
@@ -973,39 +1087,64 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
 
             <header class="texts-doc__head">
               <div class="texts-doc__heading">
-                <h2 class="texts-doc__title">
+                <h2
+                  class="texts-doc__title texts-doc__title--clamp"
+                  :title="documentTitle"
+                >
                   {{ documentTitle }}
                 </h2>
                 <span
-                  class="texts-doc__save"
-                  :class="`texts-doc__save--${screen.saveState.value}`"
+                  class="texts-doc__status"
+                  :class="status ? `texts-doc__status--${status}` : undefined"
                   role="status"
+                  :title="status ? statusHint(status) : undefined"
                 >
-                  <Icon
-                    :name="screen.saveState.value === 'saved' ? 'lucide:circle-check' : screen.saveState.value === 'saving' ? 'lucide:loader' : 'lucide:circle-alert'"
-                    aria-hidden="true"
-                  />
-                  {{ t(`cms.texts.saveState.${screen.saveState.value}`) }}
-                  <button
-                    v-if="screen.saveState.value === 'error'"
-                    type="button"
-                    class="texts__link"
-                    @click="screen.retryFailed"
-                  >
-                    {{ t('cms.texts.retry') }}
-                  </button>
+                  <template v-if="status">
+                    <Icon
+                      :name="STATUS_ICONS[status]"
+                      aria-hidden="true"
+                    />
+                    {{ t(`cms.texts.status.${status}`) }}
+                    <button
+                      v-if="status === 'error' && screen.documentRetryable.value"
+                      type="button"
+                      class="texts__link"
+                      @click="screen.retryFailed"
+                    >
+                      {{ t('cms.texts.retry') }}
+                    </button>
+                  </template>
                 </span>
               </div>
               <div class="texts-doc__tools">
-                <AdminMenu
-                  v-if="documentMenu.length > 0"
-                  :label="t('cms.texts.documentMenu')"
-                  :items="documentMenu"
-                  @select="onDocumentMenu"
-                />
+                <button
+                  v-if="canDiscard"
+                  type="button"
+                  class="texts__link"
+                  @click="discardOpen = true"
+                >
+                  <Icon
+                    name="lucide:undo-2"
+                    aria-hidden="true"
+                  />
+                  {{ t('cms.texts.discard') }}
+                </button>
+                <button
+                  v-if="canRestore"
+                  type="button"
+                  class="texts__link"
+                  @click="openRestore"
+                >
+                  <Icon
+                    name="lucide:history"
+                    aria-hidden="true"
+                  />
+                  {{ t('cms.texts.history') }}
+                </button>
                 <a
                   v-if="editorLink"
                   :href="editorLink"
+                  :title="t('cms.texts.editModeHint')"
                   class="texts__link"
                 >
                   <Icon
@@ -1035,12 +1174,28 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
               class="texts-doc__note"
             >
               {{ t('cms.texts.discovery.pageFailed', { reason: t(`cms.texts.discovery.reasons.${pageScan.error}`) }) }}
+              <button
+                v-if="canEdit"
+                type="button"
+                class="texts__link"
+                @click="refreshFields"
+              >
+                {{ t('cms.texts.discovery.retry') }}
+              </button>
             </p>
             <p
               v-if="(pageScan?.unconfirmed ?? 0) > 0"
               class="texts-doc__note"
             >
               {{ t('cms.texts.discovery.unconfirmed', { count: pageScan?.unconfirmed ?? 0 }) }}
+              <button
+                v-if="canEdit"
+                type="button"
+                class="texts__link"
+                @click="pruneUnconfirmed"
+              >
+                {{ t('cms.texts.discovery.prune') }}
+              </button>
             </p>
             <p
               v-if="readOnlyReason"
@@ -1063,15 +1218,12 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
               :aria-busy="screen.documentLoading.value || undefined"
             >
               <div
+                v-if="translating"
                 class="texts-table__head"
                 role="row"
               >
-                <span role="columnheader">{{ t('cms.texts.fieldColumn') }}</span>
-                <span
-                  v-if="translating"
-                  role="columnheader"
-                >{{ languageName(defaultLocale) }}</span>
-                <span role="columnheader">{{ translating ? languageName(locale) : t('cms.texts.textColumn') }}</span>
+                <span role="columnheader">{{ languageName(defaultLocale) }}</span>
+                <span role="columnheader">{{ languageName(locale) }}</span>
               </div>
 
               <template
@@ -1091,6 +1243,7 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
                   :unit="row.unit"
                   :meta="row.meta"
                   :name="rowName(row)"
+                  :labelled="rowLabelled(row)"
                   :sub="rowSub(row)"
                   :translating="translating"
                   :value="screen.valueOf(row.unit)"
@@ -1214,69 +1367,131 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
 
     <AdminDialog
       v-model:open="publishOpen"
-      :title="publishDialogTitle"
+      :title="t('cms.texts.unpublishedTitle')"
     >
-      <template v-if="publishable.length > 0">
-        <p class="publish-list__title">
-          {{ t('cms.texts.readyTitle', { count: publishable.length }) }}
-        </p>
-        <ul class="publish-list">
+      <div class="review">
+        <div class="review__top">
+          <p class="review__summary">
+            {{ t('cms.texts.unpublishedSummary', { language: languageName(locale), count: formatCount(screen.drafts.value.length) }) }}
+          </p>
+          <div
+            v-if="publishable.length > 0 && blocked.length > 0"
+            class="review__tabs"
+            role="tablist"
+            :aria-label="t('cms.texts.tabs')"
+            @keydown="onTabKey"
+          >
+            <button
+              v-for="tab in (['ready', 'blocked'] as const)"
+              :id="`texts-review-tab-${tab}`"
+              :key="tab"
+              type="button"
+              role="tab"
+              class="review__tab"
+              :aria-selected="reviewTab === tab"
+              :tabindex="reviewTab === tab ? 0 : -1"
+              :aria-controls="`texts-review-panel-${tab}`"
+              @click="reviewTab = tab"
+            >
+              {{ tab === 'ready' ? t('cms.texts.tabReady', { count: publishable.length }) : t('cms.texts.tabBlocked', { count: blocked.length }) }}
+            </button>
+          </div>
+          <p
+            v-else
+            class="review__heading"
+          >
+            {{ publishable.length > 0 ? t('cms.texts.tabReady', { count: publishable.length }) : t('cms.texts.tabBlocked', { count: blocked.length }) }}
+          </p>
+          <div
+            v-if="reviewTab === 'ready' && publishable.length > 1"
+            class="review__select"
+          >
+            <AdminCheckbox
+              v-model="allChosen"
+              :indeterminate="someChosen"
+              :label="t('cms.texts.selectAll')"
+            />
+            <span class="review__count">{{ t('cms.texts.selectedCount', { count: chosenDrafts.length, total: publishable.length }) }}</span>
+          </div>
+          <p
+            v-if="reviewTab === 'blocked'"
+            class="review__note"
+          >
+            {{ t('cms.texts.blockedNote') }}
+          </p>
+        </div>
+
+        <ul
+          v-show="reviewTab === 'ready'"
+          id="texts-review-panel-ready"
+          class="review__list"
+          :role="publishable.length > 0 && blocked.length > 0 ? 'tabpanel' : undefined"
+          :aria-labelledby="publishable.length > 0 && blocked.length > 0 ? 'texts-review-tab-ready' : undefined"
+        >
           <li
             v-for="draft in publishable"
             :key="targetKey(draft.target)"
-            class="publish-list__item"
+            class="review__item"
           >
-            <label class="publish-list__choice">
+            <label class="review__choice">
               <input
                 v-model="chosen[targetKey(draft.target)]"
                 type="checkbox"
               >
-              <span class="publish-list__name">
-                {{ draftLabel(draft) }}
-                <span class="publish-list__path">{{ draftKind(draft) }}</span>
+              <span class="review__doc">
+                <span
+                  class="review__name"
+                  :title="draftLabel(draft)"
+                >{{ draftLabel(draft) }}</span>
+                <span class="review__kind">{{ draftKind(draft) }}</span>
               </span>
             </label>
           </li>
         </ul>
-      </template>
-      <template v-if="showBlocked">
-        <p class="publish-list__title">
-          {{ t('cms.texts.blockedTitle', { count: blocked.length }) }}
-        </p>
-        <ul class="publish-list">
+
+        <ul
+          v-show="reviewTab === 'blocked'"
+          id="texts-review-panel-blocked"
+          class="review__list"
+          :role="publishable.length > 0 && blocked.length > 0 ? 'tabpanel' : undefined"
+          :aria-labelledby="publishable.length > 0 && blocked.length > 0 ? 'texts-review-tab-blocked' : undefined"
+        >
           <li
             v-for="draft in blocked"
             :key="targetKey(draft.target)"
-            class="publish-list__item"
+            class="review__item"
           >
-            <span class="publish-list__name">
-              {{ draftLabel(draft) }}
-              <span class="publish-list__path">
+            <span class="review__doc">
+              <span
+                class="review__name"
+                :title="draftLabel(draft)"
+              >{{ draftLabel(draft) }}</span>
+              <span class="review__kind">
                 {{ draftKind(draft) }} ·
-                <span class="publish-list__reason">{{ t(`cms.texts.blockedReasons.${draft.publishReason}`) }}</span>
+                <span class="review__reason">{{ t(`cms.texts.blockedReasons.${draft.publishReason}`) }}</span>
               </span>
             </span>
             <a
               v-if="draftEditorLink(draft)"
               :href="draftEditorLink(draft)!"
               :aria-label="`${t('cms.texts.openEditor')}: ${draftLabel(draft)}`"
-              class="texts__link publish-list__open"
+              class="texts__link review__open"
             >
               {{ t('cms.texts.openEditor') }}
             </a>
           </li>
         </ul>
-      </template>
+      </div>
       <template #footer>
         <AdminButton
           variant="secondary"
           size="md"
           @click="publishOpen = false"
         >
-          {{ publishable.length > 0 ? t('cms.common.cancel') : t('cms.common.close') }}
+          {{ reviewTab === 'ready' ? t('cms.common.cancel') : t('cms.common.close') }}
         </AdminButton>
         <AdminButton
-          v-if="publishable.length > 0"
+          v-if="reviewTab === 'ready' && publishable.length > 0"
           variant="primary"
           size="md"
           :disabled="chosenDrafts.length === 0"
@@ -1419,16 +1634,44 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
 
 .texts-nav__title {
   margin: var(--cms-space-3) 0 var(--cms-space-1);
-  padding: 0 var(--cms-space-2);
-  color: var(--cms-text-tertiary);
-  font-size: var(--cms-type-micro-size);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .texts-nav__title:first-child {
   margin-top: 0;
+}
+
+/* The heading of a group shows or hides it (in this browser only). */
+.texts-nav__toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 2px var(--cms-space-2) 2px 4px;
+  border: 0;
+  border-radius: var(--cms-radius-sm);
+  background: none;
+  color: var(--cms-text-tertiary);
+  font: inherit;
+  font-size: var(--cms-type-micro-size);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-align: left;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.texts-nav__toggle:hover {
+  color: var(--cms-text-secondary);
+}
+
+.texts-nav__toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--cms-focus-ring);
+}
+
+.texts-nav__group {
+  display: grid;
+  gap: 1px;
 }
 
 .texts-nav__item {
@@ -1451,6 +1694,11 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
   background: var(--cms-surface-hover);
 }
 
+.texts-nav__item:focus-visible {
+  outline: none;
+  box-shadow: var(--cms-focus-ring);
+}
+
 .texts-nav__item[aria-current='true'] {
   background: var(--cms-surface-selected);
   font-weight: 600;
@@ -1460,17 +1708,6 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.texts-nav__count {
-  flex: none;
-  color: var(--cms-text-secondary);
-  font-size: var(--cms-type-helper-size);
-  font-variant-numeric: tabular-nums;
-}
-
-.texts-nav__count--open {
-  color: var(--cms-foreground);
 }
 
 .texts-nav__discovery {
@@ -1488,7 +1725,9 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
 }
 
 .texts-doc__title {
+  min-width: 0;
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: var(--cms-type-h3-size, 1.125rem);
   font-weight: 600;
   line-height: 1.3;
@@ -1496,7 +1735,9 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
 
 .texts-doc__tools {
   display: flex;
+  flex: none;
   align-items: center;
+  white-space: nowrap;
   gap: var(--cms-space-3);
 }
 
@@ -1511,18 +1752,52 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
 
 .texts-doc__heading {
   display: flex;
+  flex: 1 1 auto;
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--cms-space-1) var(--cms-space-3);
   min-width: 0;
 }
 
-.texts-doc__save {
+/* A long name: two lines at most (the whole of it in the tooltip); the actions keep their size. */
+.texts-doc__title--clamp {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.texts-doc__status {
+  flex: none;
+}
+
+/* Narrow: the actions go under the name instead of squeezing it. */
+@media (max-width: 640px) {
+  .texts-doc__head {
+    flex-wrap: wrap;
+  }
+}
+
+.texts-doc__status {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   color: var(--cms-text-secondary);
   font-size: var(--cms-type-body-small-size);
+}
+
+.texts-doc__status--published {
+  color: var(--cms-success-text);
+}
+
+.texts-doc__status--draft {
+  color: var(--cms-warning);
+}
+
+.texts-doc__status--error,
+.texts-doc__status--conflict {
+  color: var(--cms-destructive-text);
 }
 
 .texts-doc__progress {
@@ -1537,15 +1812,6 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
 
 .texts-dialog__confirm {
   margin-top: var(--cms-space-3);
-}
-
-.texts-doc__save--saved {
-  color: var(--cms-success-text);
-}
-
-.texts-doc__save--error,
-.texts-doc__save--conflict {
-  color: var(--cms-destructive-text);
 }
 
 .texts-doc__note {
@@ -1599,66 +1865,143 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
   font-size: var(--cms-type-body-small-size);
 }
 
-.publish-list {
+/* Unpublished changes: the top (summary, tabs, Select all) stays while the list scrolls. */
+.review__top {
+  position: sticky;
+  top: calc(-1 * var(--cms-space-5));
+  z-index: 1;
   display: grid;
-  gap: var(--cms-space-1);
+  gap: var(--cms-space-2);
+  margin: calc(-1 * var(--cms-space-5)) calc(-1 * var(--cms-space-5)) 0;
+  padding: var(--cms-space-4) var(--cms-space-5) var(--cms-space-2);
+  border-bottom: var(--cms-border-width) solid var(--cms-border-subtle);
+  background: var(--cms-card);
+}
+
+.review__summary {
+  margin: 0;
+  color: var(--cms-text-secondary);
+  font-size: var(--cms-type-body-small-size);
+}
+
+.review__tabs {
+  display: flex;
+  gap: var(--cms-space-4);
+  border-bottom: var(--cms-border-width) solid var(--cms-border);
+}
+
+.review__tab {
+  margin-bottom: calc(-1 * var(--cms-border-width));
+  padding: var(--cms-space-1) 0 var(--cms-space-2);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--cms-text-secondary);
+  font: inherit;
+  font-size: var(--cms-type-body-small-size);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.review__tab:hover {
+  color: var(--cms-foreground);
+}
+
+.review__tab[aria-selected='true'] {
+  border-bottom-color: var(--cms-primary);
+  color: var(--cms-foreground);
+}
+
+.review__tab:focus-visible {
+  outline: none;
+  box-shadow: var(--cms-focus-ring);
+}
+
+.review__heading {
+  margin: 0;
+  font-size: var(--cms-type-body-small-size);
+  font-weight: 600;
+}
+
+.review__select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cms-space-3);
+}
+
+.review__count,
+.review__note {
+  color: var(--cms-text-secondary);
+  font-size: var(--cms-type-helper-size);
+}
+
+.review__note {
+  margin: 0;
+}
+
+.review__list {
+  display: grid;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.publish-list__title {
-  margin: 0 0 var(--cms-space-1);
-  color: var(--cms-text-primary);
-  font-size: var(--cms-type-body-small-size);
-  font-weight: 600;
-}
-
-.publish-list + .publish-list__title {
-  margin-top: var(--cms-space-5);
-}
-
-.publish-list__item {
+.review__item {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--cms-space-3);
-  padding: var(--cms-space-2) 0;
+  padding: 6px 0;
 }
 
-.publish-list__item + .publish-list__item {
+.review__item + .review__item {
   border-top: var(--cms-border-width) solid var(--cms-border-subtle);
 }
 
-.publish-list__choice {
+.review__choice {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: var(--cms-space-2);
   min-width: 0;
   cursor: pointer;
 }
 
-.publish-list__choice input {
+.review__choice input {
+  flex: none;
   accent-color: var(--cms-primary);
 }
 
-.publish-list__name {
-  display: flex;
-  flex-direction: column;
+.review__doc {
+  display: grid;
   min-width: 0;
   font-size: var(--cms-type-body-small-size);
 }
 
-.publish-list__path {
-  color: var(--cms-text-secondary);
-  font-size: var(--cms-type-helper-size);
+/* A long name: two lines at most, the whole of it on hover and for assistive technology. */
+.review__name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
 }
 
-.publish-list__reason {
+.review__kind {
+  overflow: hidden;
+  color: var(--cms-text-secondary);
+  font-size: var(--cms-type-helper-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review__reason {
   color: var(--cms-warning);
 }
 
-.publish-list__open {
+.review__open {
   flex: none;
   font-size: var(--cms-type-helper-size);
 }

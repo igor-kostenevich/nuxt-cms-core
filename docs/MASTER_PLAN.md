@@ -1615,6 +1615,22 @@ read → draft → edit → publish до локалізації; Collections п�
 - **Anti-scope.** Окремий редактор, нова модель збереження, інші CSS-властивості (фон, розмір, шрифт).
 - **Залежності.** Жодних нових контрактів; залежність Tiptap color — лише за погодженням.
 
+### 019 — Texts & translations: UX polish
+
+`done` (2026-12-05) · мала UX-задача поверх 010c / 018, поза фазами ·
+[запис](./implementation/019-texts-ux-polish.md)
+
+- **Ціль.** Екран «Тексти» простіший для власника сайту без втрати функцій: менше технічних колонок, лічильників і
+  дублювання дій.
+- **Будуємо.** Назва розділу «Texts & translations» / «Тексти та переклади» (маршрут `/admin/texts` той самий); таблиця без
+  колонки Field (переклад — дві колонки мов, основна мова — одна), назва поля — малою міткою лише там, де без неї
+  незрозуміло; галочка замість `N / N` у навігації; згортання груп Pages / Site texts / Collections (localStorage);
+  одна кнопка «Review changes (N)» і одна модалка «Unpublished changes» з вкладками Ready to publish / Requires editor;
+  один статус документа біля назви (Published, Draft saved, Saving…, Not saved, Conflict, Unpublished, Not translated).
+- **Anti-scope.** SQL, міграції, RPC, permissions, Content Lock, Autosave, discovery, CSV-контракт, формат Rich Text,
+  правила Draft / Publish; нові npm-залежності; редизайн адмінки; глобальні компоненти UI kit.
+- **Залежності.** Нових контрактів немає: статус і лічильники — лише з даних, які екран уже читає.
+
 ---
 
 ## 5. Наскрізні обмеження

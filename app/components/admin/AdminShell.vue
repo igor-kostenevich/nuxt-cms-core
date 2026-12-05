@@ -500,6 +500,7 @@ async function onLogout() {
 
 .shell__header {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
   gap: var(--cms-space-4);

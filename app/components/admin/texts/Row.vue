@@ -5,12 +5,16 @@ import type { CmsTextValue } from '../../../data/repositories/texts-documents.re
 import type { CmsTextUnit } from '../../../data/repositories/texts-screen.repository'
 import type { TextSaveState } from '../../../admin/texts-autosave'
 import { countCharacters, hasText, originalOf, plainOf, richFromText, type TextRowMeta } from '../../../admin/texts-rows'
+import { exceedsLimit } from '../../../admin/texts-status'
 import { useAdminI18n } from '../../../admin/useAdminI18n'
-import { isRichTextDoc } from '../../../primitives/rich-text'
+import { isRichTextDoc, renderRichText } from '../../../primitives/rich-text'
 
-// One text of the Texts screen (010c-3): its name, the original (while
-// translating), the field, and its save state. A rich text is edited with
-// the editor of Edit Mode, loaded only when a rich text is on screen.
+// One text of the Texts screen (010c-3): the original (while translating),
+// the field and its save state. No column for the name (019): it labels the
+// field for assistive technology and the hover title, and shows as a small
+// label only where the text alone may not say what it is (`labelled`). A rich
+// text is edited with the editor of Edit Mode, loaded only when a rich text is
+// on screen; its original shows formatted through the site's renderer.
 const RichTextInput = defineAsyncComponent(() => import('../../../editor/RichTextInput.vue'))
 
 const props = defineProps<{
@@ -20,9 +24,11 @@ const props = defineProps<{
   value: CmsTextValue
   state?: TextSaveState
   disabled: boolean
-  /** Name of the text, e.g. "Heading · item 2". */
+  /** Name of the text, e.g. "Heading · item 2": the field's accessible name. */
   name: string
-  /** A second, muted line: the key of a site text under its human name. */
+  /** The name also shows, as a small label above the text. */
+  labelled?: boolean
+  /** Next to the label, muted: the key of a site text. */
   sub?: string | null
 }>()
 
@@ -37,6 +43,19 @@ const { t } = useAdminI18n()
 const rich = computed(() => props.unit.leaf === 'rich')
 const original = computed(() => originalOf(props.unit))
 const fromCode = computed(() => props.unit.original === null && props.unit.codeText !== null)
+/** The original of a rich text, formatted (the validated document, never HTML; links do not open). */
+const richOriginal = computed(() => isRichTextDoc(original.value) ? original.value : null)
+
+function OriginalRich() {
+  return richOriginal.value ? renderRichText(richOriginal.value) : []
+}
+
+/** An empty field says what goes there: the text from code, else its name. */
+const placeholder = computed(() => props.translating
+  ? t('cms.texts.enterTranslation')
+  : (props.unit.codeText || props.name))
+/** The whole name on hover, with the key of a site text. */
+const hoverTitle = computed(() => (props.sub ? `${props.name} · ${props.sub}` : props.name))
 const text = computed(() => (typeof props.value === 'string' ? props.value : ''))
 // Characters as the database counts them (code points), not UTF-16 units: an emoji is one.
 const tooLong = computed(() => !rich.value && props.unit.maxLength != null && countCharacters(text.value) > props.unit.maxLength)
@@ -89,6 +108,14 @@ function resetToCode() {
 
 const showTheirs = ref(false)
 const status = computed(() => props.state?.status)
+/**
+ * Not saved because it is too long: the reason sits at the field, with no
+ * Retry — the same value would be refused again; shortening it saves it.
+ */
+const refusedTooLong = computed(() => status.value === 'error' && exceedsLimit(props.unit, props.value))
+const fieldError = computed(() => refusedTooLong.value
+  ? t('cms.texts.tooLongNotSaved', { max: props.unit.maxLength ?? 0 })
+  : tooLong.value ? t('cms.texts.tooLong', { max: props.unit.maxLength ?? 0 }) : undefined)
 /** Actions show while the row has focus; Copy original also under an empty translation (and errors always). */
 const actionsAlways = computed(() => status.value === 'error' || confirmCopy.value
   || (props.translating && !hasText(props.value) && hasText(original.value)))
@@ -99,23 +126,48 @@ const actionsAlways = computed(() => status.value === 'error' || confirmCopy.val
     class="text-row"
     :class="{ 'text-row--missing': translating && unit.counted && !hasText(value) }"
   >
-    <div class="text-row__field">
-      <span
-        class="text-row__name"
-        :title="unit.address"
-      >{{ name }}</span>
+    <p
+      v-if="labelled && !translating"
+      class="text-row__label"
+      :title="hoverTitle"
+    >
+      <span class="text-row__name">{{ name }}</span>
       <span
         v-if="sub"
         class="text-row__sub"
       >{{ sub }}</span>
-    </div>
+    </p>
 
     <div
       v-if="translating"
       class="text-row__original"
-      :class="{ 'text-row__original--code': fromCode }"
+      :class="{ 'text-row__original--code': fromCode, 'text-row__original--empty': !hasText(original) }"
+      :title="hoverTitle"
     >
-      {{ plainOf(original) }}
+      <!-- While translating the name sits over the original: the field beside it keeps its place. -->
+      <p
+        v-if="labelled"
+        class="text-row__label"
+      >
+        <span class="text-row__name">{{ name }}</span>
+        <span
+          v-if="sub"
+          class="text-row__sub"
+        >{{ sub }}</span>
+      </p>
+      <div
+        v-if="richOriginal"
+        class="text-row__rich"
+        inert
+      >
+        <OriginalRich />
+      </div>
+      <template v-else-if="hasText(original)">
+        {{ plainOf(original) }}
+      </template>
+      <template v-else>
+        {{ t('cms.texts.emptyText') }}
+      </template>
     </div>
 
     <div class="text-row__value">
@@ -126,7 +178,7 @@ const actionsAlways = computed(() => status.value === 'error' || confirmCopy.val
         hide-label
         :disabled="disabled"
         :max-length="unit.maxLength"
-        :placeholder="translating ? t('cms.texts.enterTranslation') : (unit.codeText ?? '')"
+        :placeholder="placeholder"
         @update:model-value="onRich"
         @blur="emit('flush')"
       />
@@ -139,8 +191,8 @@ const actionsAlways = computed(() => status.value === 'error' || confirmCopy.val
         :rows="rows"
         size="sm"
         :disabled="disabled"
-        :placeholder="translating ? t('cms.texts.enterTranslation') : (unit.codeText ?? '')"
-        :error="tooLong ? t('cms.texts.tooLong', { max: unit.maxLength ?? 0 }) : undefined"
+        :placeholder="placeholder"
+        :error="fieldError"
         @update:model-value="onText(String($event))"
         @blur="emit('flush')"
       />
@@ -226,7 +278,13 @@ const actionsAlways = computed(() => status.value === 'error' || confirmCopy.val
           {{ t('cms.texts.resetToCode') }}
         </button>
         <span
-          v-if="status === 'error'"
+          v-if="refusedTooLong && rich"
+          class="text-row__error"
+        >
+          {{ fieldError }}
+        </span>
+        <span
+          v-else-if="status === 'error' && !refusedTooLong"
           class="text-row__error"
         >
           {{ t('cms.texts.notSaved') }}
@@ -244,48 +302,77 @@ const actionsAlways = computed(() => status.value === 'error' || confirmCopy.val
 </template>
 
 <style scoped>
+/* Columns from the table (--texts-columns): the original and the field, or the field alone. */
 .text-row {
   display: grid;
   grid-template-columns: var(--texts-columns);
-  gap: var(--cms-space-4);
+  column-gap: var(--cms-space-4);
+  row-gap: 2px;
   align-items: start;
   padding: var(--cms-space-2) var(--cms-space-3);
   border-top: var(--cms-border-width) solid var(--cms-border-subtle);
 }
 
-.text-row__field {
-  display: grid;
-  gap: 2px;
+/* The name: above the field (the original), or above the original (a translation). */
+.text-row__label {
+  display: flex;
+  align-items: baseline;
+  gap: var(--cms-space-2);
   min-width: 0;
-  padding-top: var(--cms-space-1);
+  margin: 0;
+  color: var(--cms-text-secondary);
+  font-size: var(--cms-type-micro-size);
+  line-height: var(--cms-type-helper-line);
+}
+
+.text-row__original .text-row__label {
+  margin-bottom: 2px;
+  white-space: normal;
 }
 
 .text-row__name {
-  font-size: var(--cms-type-body-small-size);
+  overflow: hidden;
   font-weight: 500;
-  line-height: var(--cms-type-body-small-line);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .text-row__sub {
   overflow: hidden;
   color: var(--cms-text-tertiary);
-  font-size: var(--cms-type-micro-size);
-  line-height: var(--cms-type-helper-line);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .text-row__original {
   min-width: 0;
-  padding-top: var(--cms-space-1);
+  padding-top: 5px;
   font-size: var(--cms-type-body-small-size);
   line-height: var(--cms-type-body-small-line);
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
 
-.text-row__original--code {
+.text-row__original--code,
+.text-row__original--empty {
   color: var(--cms-text-secondary);
+}
+
+.text-row__rich {
+  white-space: normal;
+}
+
+.text-row__rich :deep(p) {
+  margin: 0;
+}
+
+.text-row__rich :deep(p + p) {
+  margin-top: var(--cms-space-1);
+}
+
+.text-row__rich :deep(a) {
+  color: var(--cms-primary);
+  text-decoration: underline;
 }
 
 .text-row__value {

@@ -19,6 +19,7 @@ import { createTextsRepository, type RegisteredPage } from '../data/repositories
 import { cmsSchemaHash, ensureCmsSchema, type AdminSchemaStatus } from './schema-sync'
 import { createTextsAutosave } from './texts-autosave'
 import { hasText, originalOf } from './texts-rows'
+import { exceedsLimit } from './texts-status'
 
 /**
  * Data of the Texts screen (010c-3): counters, one open document, the entries
@@ -425,9 +426,77 @@ export function useAdminTextsScreen(options: {
     return state
   })
 
-  /** Retries every text that failed. */
+  /**
+   * The state of the texts of the open document (its language): the status
+   * next to its title. Texts of another document keep their own state (their
+   * rows, Publish and leaving the screen still stop on them).
+   */
+  const documentSaveState = computed<'saved' | 'saving' | 'error' | 'conflict'>(() => {
+    const shown = loaded.value
+
+    if (!shown) {
+      return 'saved'
+    }
+
+    const prefix = `${shown.locale}|${targetKey(shown.target)}|`
+    let state: 'saved' | 'saving' | 'error' | 'conflict' = 'saved'
+
+    for (const [key, current] of autosave.states) {
+      if (!key.startsWith(prefix)) {
+        continue
+      }
+
+      if (current.status === 'conflict') {
+        return 'conflict'
+      }
+
+      if (current.status === 'error') {
+        state = 'error'
+      } else if (state === 'saved' && (current.status === 'pending' || current.status === 'saving')) {
+        state = 'saving'
+      }
+    }
+
+    return state
+  })
+
+  /**
+   * Texts of the open document that failed because they are too long: the
+   * server refuses them again until they are shortened, so they get no Retry
+   * (their field says what to do). Others failed for a passing reason.
+   */
+  const tooLongKeys = computed(() => {
+    const keys = new Set<string>()
+
+    for (const unit of document.value?.units ?? []) {
+      const key = keyOf(unit)
+      const current = key ? autosave.states.get(key) : undefined
+
+      if (key && current?.status === 'error' && exceedsLimit(unit, current.local)) {
+        keys.add(key)
+      }
+    }
+
+    return keys
+  })
+
+  /** A text of the open document failed for a reason a Retry may fix (the network, the server). */
+  const documentRetryable = computed(() => {
+    const shown = loaded.value
+
+    if (!shown) {
+      return false
+    }
+
+    const prefix = `${shown.locale}|${targetKey(shown.target)}|`
+    return [...autosave.states].some(([key, current]) => key.startsWith(prefix) && current.status === 'error' && !tooLongKeys.value.has(key))
+  })
+
+  /** Retries every text that failed, except a text too long to be saved (sending it again changes nothing). */
   async function retryFailed() {
-    await Promise.all([...autosave.states].filter(([, current]) => current.status === 'error').map(([key]) => autosave.flush(key)))
+    await Promise.all([...autosave.states]
+      .filter(([key, current]) => current.status === 'error' && !tooLongKeys.value.has(key))
+      .map(([key]) => autosave.flush(key)))
   }
 
   function warnBeforeLeave(event: BeforeUnloadEvent) {
@@ -562,6 +631,12 @@ export function useAdminTextsScreen(options: {
 
   // ── Publish ──────────────────────────────────────────────────────────
   const drafts = shallowRef<CmsTextsDraft[]>([])
+  /**
+   * Whether `drafts` is the answer for this language: `loading` until the
+   * first one (and after a language switch), `error` when the last read
+   * failed. "Review changes (N)" shows N only when `ready`.
+   */
+  const draftsStatus = ref<'loading' | 'ready' | 'error'>('loading')
   let draftsTimer: ReturnType<typeof setTimeout> | null = null
 
   let draftsRun = 0
@@ -569,10 +644,20 @@ export function useAdminTextsScreen(options: {
   /** The drafts of the language; an older answer than the last request is dropped (a language switch, a save). */
   async function loadDrafts() {
     const run = ++draftsRun
-    const list = await documents.drafts(locale.value, schemaHash.value ?? cmsSchemaHash)
 
-    if (run === draftsRun) {
-      drafts.value = list
+    try {
+      const list = await documents.drafts(locale.value, schemaHash.value ?? cmsSchemaHash)
+
+      if (run === draftsRun) {
+        drafts.value = list
+        draftsStatus.value = 'ready'
+      }
+    } catch (cause) {
+      if (run === draftsRun) {
+        draftsStatus.value = 'error'
+      }
+
+      throw cause
     }
   }
 
@@ -744,6 +829,7 @@ export function useAdminTextsScreen(options: {
   watch(locale, () => {
     // The drafts of the language just left are not counted for the new one while it loads.
     drafts.value = []
+    draftsStatus.value = 'loading'
     void loadCounters().catch(cause => (startError.value = cause))
     void reloadDocument()
     void loadDrafts().catch(cause => (startError.value = cause))
@@ -788,6 +874,8 @@ export function useAdminTextsScreen(options: {
     stateOf,
     keyOf,
     saveState,
+    documentSaveState,
+    documentRetryable,
     retryFailed,
     entries,
     entriesOf,
@@ -803,6 +891,7 @@ export function useAdminTextsScreen(options: {
     loadMoreHits: () => runSearch(true),
     retrySearch: () => runSearch(false),
     drafts,
+    draftsStatus,
     loadDrafts,
     settle,
     publish,

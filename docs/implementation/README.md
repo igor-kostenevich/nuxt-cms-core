@@ -50,6 +50,7 @@
 | 017 | Custom Admin Extensions (після 015, до першого publish) | 4 | `todo` | — |
 | 016 | CLI / Updates / Deploy / Publishing | 5 | `todo` | — |
 | 018 | Rich Text: Text Color Picker (мала задача) | — | `done` | [018](./018-text-color-picker.md) |
+| 019 | Texts & translations: UX polish (мала задача) | — | `done` | [019](./019-texts-ux-polish.md) |
 
 ---
 
