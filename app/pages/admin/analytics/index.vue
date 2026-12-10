@@ -460,6 +460,8 @@ const breakdowns = computed(() => ({
 <style scoped>
 .analytics {
   display: grid;
+  /* Without it the column grows to the chart's canvas, which then never shrinks with the window. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--cms-space-4);
 }
 
@@ -478,6 +480,7 @@ const breakdowns = computed(() => ({
 
 .analytics__periods {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--cms-space-1);
 }
 
@@ -637,6 +640,7 @@ const breakdowns = computed(() => ({
 
 .analytics-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--cms-space-3);
   min-width: 0;
@@ -799,6 +803,11 @@ const breakdowns = computed(() => ({
 }
 
 @media (max-width: 767px) {
+  /* The three periods stay on one line on a narrow phone. */
+  .analytics__period {
+    padding-inline: var(--cms-space-2);
+  }
+
   .analytics__grid {
     grid-template-columns: minmax(0, 1fr);
   }

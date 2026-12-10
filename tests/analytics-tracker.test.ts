@@ -124,6 +124,19 @@ describe('analytics tracker', () => {
     expect(env.calls.find(call => call[0] === 'config')?.[2]).toMatchObject({ send_page_view: false, allow_google_signals: false })
   })
 
+  // With a real GA4 property `send_page_view: false` in `config` is not enough:
+  // the tag sends a second page_view unless the flag is set before `js`.
+  it('turns the automatic page view off before anything else reaches the tag', async () => {
+    const env = setup({ consentRequired: false })
+    env.tracker.setEnabled(true)
+    visit(env.tracker, '/')
+    await env.loaded()
+    const off = env.calls.findIndex(call => call[0] === 'set' && (call[1] as Record<string, unknown>).send_page_view === false)
+    expect(off).toBe(0)
+    expect(env.calls.findIndex(call => call[0] === 'js')).toBeGreaterThan(off)
+    expect(env.pageViews()).toHaveLength(1)
+  })
+
   it('does not load twice nor resend a page on a repeated consent', async () => {
     const env = setup()
     env.tracker.setEnabled(true)
@@ -249,7 +262,7 @@ describe('analytics tracker', () => {
     env.tracker.navigate('/contact', 'https://site.test/contact?email=a@b.c')
     env.tracker.flush('Contact')
     await env.loaded()
-    const firstSet = env.calls.findIndex(call => call[0] === 'set')
+    const firstSet = env.calls.findIndex(call => call[0] === 'set' && 'page_location' in (call[1] as object))
     const config = env.calls.findIndex(call => call[0] === 'config')
     expect(firstSet).toBeGreaterThanOrEqual(0)
     expect(firstSet).toBeLessThan(config)

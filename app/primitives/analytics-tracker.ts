@@ -117,6 +117,14 @@ export function createAnalyticsTracker(deps: TrackerDeps) {
   }
 
   function start() {
+    // The very first command, before `js`: with a real property the tag sends
+    // its own page_view on `config` despite `send_page_view: false` there, which
+    // doubled every landing page. Only the global flag set ahead of `js` stops it
+    // (013, checked against a GA4 property).
+    if (!configured) {
+      gtag('set', { send_page_view: false })
+    }
+
     // The cleaned page first, then let the tag send.
     setPage()
     deps.win[disableKey] = false
