@@ -5,7 +5,19 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(52);
+select plan(54);
+
+-- A page is published whole through cms_item_publish (the per-language path is
+-- gone since 020-8), with a fresh marker: `status:reason`.
+create function pg_temp.item_publish(page_key text, lock_token uuid)
+returns text language sql as $f$
+  select r.status || ':' || coalesce(r.reason, '') from public.cms_item_publish(
+    jsonb_build_array(jsonb_build_object(
+      'target', jsonb_build_object('page', page_key),
+      'marker', (select p.preview ->> 'marker' from public.cms_item_preview(jsonb_build_array(jsonb_build_object('page', page_key)), null) p),
+      'versionId', gen_random_uuid(), 'lockToken', lock_token)),
+    null, 'editor') r $f$;
+grant execute on function pg_temp.item_publish(text, uuid) to authenticated;
 
 -- Fixture, written as the migration owner -------------------------------------
 
@@ -249,7 +261,11 @@ select throws_ok(
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub": "00000000-0000-4000-8000-000000001001", "role": "authenticated"}', true);
-select public.cms_language_set_active('en', true);
+-- 020-2: a language goes live complete; this fixture shows it without the
+-- check (the documents of the database the test runs on are not translated).
+reset role;
+update public.cms_languages set active = true where code = 'en';
+set local role authenticated;
 select public.cms_language_reorder(array['uk', 'en']);
 
 -- A page in two languages -----------------------------------------------------------
@@ -262,7 +278,7 @@ select isnt(
   null,
   'the base is saved in the default language'
 );
-select public.cms_page_publish('l10n-fixture', 'uk', current_setting('cms_test.token')::uuid);
+select is(pg_temp.item_publish('l10n-fixture', current_setting('cms_test.token')::uuid), 'published:', 'the original is published');
 
 select isnt(
   public.cms_page_save_draft(
@@ -327,18 +343,19 @@ select results_eq(
   'the editor gets the translation draft and the base it applies to'
 );
 
-select public.cms_page_publish('l10n-fixture', 'en', current_setting('cms_test.token')::uuid);
+select is(pg_temp.item_publish('l10n-fixture', current_setting('cms_test.token')::uuid), 'published:', 'then the translation');
 
 select results_eq(
   $$
-    select r.locale::text
+    select string_agg(r.locale::text, ',' order by r.locale)
     from public.cms_page_revisions r
     join public.cms_pages p on p.id = r.page_id
     where p.key = 'l10n-fixture'
-    order by r.locale desc
+    group by r.version_id
+    order by min(r.created_at), count(*)  -- one transaction: the same now()
   $$,
-  $$ values ('uk'), ('en') $$,
-  'each locale is published with its own revision'
+  $$ values ('uk'), ('en,uk') $$,
+  'each publication is a version with a revision per language on the site (020-1)'
 );
 
 select results_eq(
@@ -395,10 +412,11 @@ select is_empty(
   'the API does not return published rows of a disabled language either'
 );
 
+-- 020-2: shown again without the completeness check (see above).
 reset role;
+update public.cms_languages set active = true where code = 'en';
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub": "00000000-0000-4000-8000-000000001001", "role": "authenticated"}', true);
-select public.cms_language_set_active('en', true);
 
 -- Site settings per language --------------------------------------------------------
 

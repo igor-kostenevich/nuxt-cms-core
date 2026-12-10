@@ -1,5 +1,6 @@
-import { ref, type InjectionKey, type Ref } from 'vue'
+import { ref, type InjectionKey } from 'vue'
 import { adminErrorKey } from '../admin/error-key'
+import type { CmsItemGaps, CmsItemPreview } from '../data/repositories/items.repository'
 import { ADMIN_PATH, EDIT_PATH, isAdminPath, isEditPath } from '../auth/paths'
 import type { EditorEngine } from './engine'
 import { injectRequired } from './inject'
@@ -32,18 +33,13 @@ export function createEditorSession(options: {
   /** Where Exit leads: the admin screen Edit Mode was opened from; the dashboard by default. */
   exitTo?: () => string | null
   /**
-   * Whether Publish asks first (a personal preference, off by «Don't ask
-   * again»). Not given: Publish does not ask.
+   * Untranslated texts as lines for the person, one per language («Ukrainian
+   * (3 fields)»), and how many languages the site shows, the original
+   * included. The gaps come from the server (020-2). Not given: by code.
    */
-  askBeforePublish?: Ref<boolean>
-  /**
-   * The languages left without a translation of some texts: each as a line
-   * («Ukrainian (3 fields)»), and how many languages the site shows, the
-   * original included. A
-   * hint for the question before Publish and the toast after it: it may fail
-   * or be missing, and Publish is never blocked by it.
-   */
-  translationGaps?: () => Promise<{ total: number, items: string[] }>
+  describeGaps?: (gaps: CmsItemGaps[]) => { total: number, items: string[] }
+  /** The name of a language for the person; not given: its code. */
+  languageName?: (code: string) => string
 }) {
   const { engine, view, ui, t, navigate } = options
   const historyOpen = ref(false)
@@ -109,10 +105,23 @@ export function createEditorSession(options: {
   /** Up to this many languages are named in a line; more are counted and listed on request. */
   const NAMED_LANGUAGES = 3
 
-  const noGaps = { total: 0, items: [] as string[] }
+  function describe(gaps: CmsItemGaps[]) {
+    return options.describeGaps?.(gaps) ?? { total: gaps.length + 1, items: gaps.map(gap => `${gap.locale} (${gap.count})`) }
+  }
+
+  /**
+   * The languages whose drafts go on the site with this publication besides
+   * the one on screen (020-1: an item is published whole): the person sees
+   * them before confirming.
+   */
+  function otherDrafts(preview: CmsItemPreview): string[] {
+    return preview.locales
+      .filter(language => language.draftUpdatedAt && language.locale !== engine.locale.value)
+      .map(language => options.languageName?.(language.locale) ?? language.locale)
+  }
 
   /** The warning about untranslated languages, short however many there are. */
-  function gapsMessage(gaps: { total: number, items: string[] }, key: 'publish.untranslated' | 'toasts.publishedUntranslated') {
+  function gapsMessage(gaps: { total: number, items: string[] }, key: 'publish.untranslated') {
     return gaps.items.length <= NAMED_LANGUAGES
       ? t(`cms.editor.${key}`, { languages: gaps.items.join(', ') })
       // The original counts too: it is whole by definition.
@@ -197,59 +206,81 @@ export function createEditorSession(options: {
       return false
     }
 
-    // What goes public goes at once: ask first, once the form is valid.
-    const ask = options.askBeforePublish
-    const asked = ask?.value === true
+    engine.endEdit()
 
-    if (asked) {
-      const gaps = await options.translationGaps?.().catch(() => noGaps) ?? noGaps
-      const choice = await ui.confirm({
-        title: t('cms.editor.publish.title'),
-        body: t('cms.editor.publish.body'),
-        notice: gaps.items.length > 0 ? gapsMessage(gaps, 'publish.untranslated') : undefined,
-        noticeItems: gaps.items.length > NAMED_LANGUAGES ? gaps.items : undefined,
-        noticeToggle: t('cms.editor.publish.showLanguages'),
-        confirm: t('cms.editor.publish.confirm'),
-        cancel: t('cms.editor.publish.cancel'),
-        focusCancel: true,
-        checkbox: t('cms.editor.publish.dontAsk'),
-        remember: (checked) => {
-          if (checked) {
-            ask.value = false
-          }
-        },
-      })
+    // What the publication would do, read after the save (020): the server's
+    // answer, for every language of the item.
+    const preview = await engine.previewPublish()
 
-      if (choice !== 'confirm') {
-        return false
-      }
+    if (!preview) {
+      publishFailed()
+      return false
+    }
 
-      // The form may have changed while the dialog was open.
-      if (engine.readOnly.value) {
-        return false
-      }
+    // A publication never adds untranslated texts to a language the site shows (020-2).
+    if (preview.gaps.length > 0) {
+      newGapsFailed(preview.gaps)
+      return false
+    }
+
+    const gaps = describe(preview.missing)
+    const others = otherDrafts(preview)
+
+    // What goes public goes at once, in every language of the item, drafts of
+    // other people included (020-1): every publication is confirmed. There is
+    // no «Don't ask again».
+    const choice = await ui.confirm({
+      title: t('cms.editor.publish.title'),
+      body: others.length > 0
+        ? `${t('cms.editor.publish.body')} ${t('cms.editor.publish.otherDrafts', { languages: others.join(', ') })}`
+        : t('cms.editor.publish.body'),
+      notice: gaps.items.length > 0 ? gapsMessage(gaps, 'publish.untranslated') : undefined,
+      noticeItems: gaps.items.length > NAMED_LANGUAGES ? gaps.items : undefined,
+      noticeToggle: t('cms.editor.publish.showLanguages'),
+      confirm: t('cms.editor.publish.confirm'),
+      cancel: t('cms.editor.publish.cancel'),
+      focusCancel: true,
+    })
+
+    if (choice !== 'confirm') {
+      return false
+    }
+
+    // The form may have changed while the dialog was open.
+    if (engine.readOnly.value) {
+      return false
     }
 
     engine.endEdit()
 
-    if (await engine.publish()) {
-      // Not asked (the question is off): the untranslated languages are said
-      // here instead, so that a publish is never silent about them.
-      const gaps = ask && !asked ? await options.translationGaps?.().catch(() => noGaps) ?? noGaps : noGaps
-      publishedText.value = gaps.items.length > 0
-        ? gapsMessage(gaps, 'toasts.publishedUntranslated')
-        : t('cms.editor.toasts.published')
-      ui.toast(publishedText.value, { tone: gaps.items.length > 0 ? 'neutral' : 'success', long: gaps.items.length > 0 })
+    // Confirmed with what the person saw: anything newer refuses it (`changed`).
+    if (await engine.publish(preview)) {
+      // The question already named the untranslated languages.
+      publishedText.value = t('cms.editor.toasts.published')
+      ui.toast(publishedText.value, { tone: 'success' })
       return true
     }
 
+    if (engine.publishGaps.value.length > 0) {
+      newGapsFailed(engine.publishGaps.value)
+    } else {
+      publishFailed()
+    }
+
+    return false
+  }
+
+  function publishFailed() {
     const error = engine.publishError.value ?? engine.saveError.value
 
     if (error && engine.lock.value !== 'lost') {
       ui.toast(`${t('cms.editor.toasts.publishFailed')}: ${t(adminErrorKey(error))}`, { tone: 'error' })
     }
+  }
 
-    return false
+  /** The publication would leave texts untranslated in a language the site shows: it does not go. */
+  function newGapsFailed(gaps: CmsItemGaps[]) {
+    ui.toast(t('cms.editor.publish.newGaps', { languages: describe(gaps).items.join(', ') }), { tone: 'error', long: true })
   }
 
   /** Scrolls to a field with a problem, selects it and puts the caret in it. */
@@ -350,7 +381,12 @@ export function createEditorSession(options: {
     }
   }
 
-  return { save, publish, takeOff, remove, entryName, publishedText, focusIssue, confirmLeave, goTo, exit, historyOpen, historyTarget, blurActiveField }
+  /** The name of a language for the person (History names the drafts a Restore replaces). */
+  function languageName(code: string): string {
+    return options.languageName?.(code) ?? code
+  }
+
+  return { save, publish, takeOff, remove, entryName, publishedText, focusIssue, confirmLeave, goTo, exit, historyOpen, historyTarget, blurActiveField, languageName }
 }
 
 export type EditorSession = ReturnType<typeof createEditorSession>

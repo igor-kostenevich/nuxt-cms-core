@@ -11,6 +11,9 @@ const ERROR_KEYS = {
   slug_taken: 'cms.errors.slugTaken',
   entry_live: 'cms.errors.entryLive',
   schema_changed: 'cms.errors.schemaChanged',
+  schema_sync: 'cms.errors.schemaSync',
+  changed: 'cms.errors.changed',
+  incomplete: 'cms.errors.incomplete',
   unknown: 'cms.errors.unknown',
 } as const satisfies Record<CmsDataErrorCode, string>
 

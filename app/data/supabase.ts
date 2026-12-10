@@ -74,6 +74,18 @@ const ERROR_CODES: Record<string, CmsDataErrorCode> = {
   CMSEL: 'entry_live',
   // 010c: the schema of the site changed (a new deployment); sync and reload.
   CMSSC: 'schema_changed',
+  // 020: publication of an item. The item changed since it was confirmed; a
+  // publication (or a language going live) would leave texts untranslated.
+  CMSCH: 'changed',
+  CMSIG: 'incomplete',
+  CMSVC: 'conflict',
+  CMSIV: 'validation',
+  CMSND: 'not_found',
+  CMSOC: 'validation',
+  CMSOF: 'validation',
+  CMSID: 'validation',
+  CMSNO: 'validation',
+  CMSSR: 'validation',
 }
 
 function toErrorCode(code: string): CmsDataErrorCode {

@@ -4,7 +4,6 @@ import type {
   CmsPageEditable,
   CmsPageLocaleState,
   CmsPageLockStatus,
-  CmsPageRevision,
 } from '../../types/pages'
 import type {
   CmsEntriesQuery,
@@ -25,10 +24,8 @@ import { applyTranslation } from '../../primitives/translation'
 import { toMediaMap } from '../media-row'
 import { getSupabaseClient, toCmsDataError } from '../supabase'
 import { createUnloadRelease } from '../unload-release'
+import { createItemsRepository } from './items.repository'
 import { toCmsPageEditable } from './pages.repository'
-
-/** The History panel lists this many latest publications, as for pages. */
-const REVISIONS_LIMIT = 50
 
 const STATUSES: readonly CmsEntryStatus[] = ['draft', 'published', 'changed', 'archived']
 
@@ -297,88 +294,6 @@ export function createEntriesRepository(request?: H3Event, options: EntriesRepos
     return data ?? null
   }
 
-  /**
-   * Publishes the saved draft. `requireSlug`: the type has a route, so the
-   * entry needs an address in this language. A taken address is `slug_taken`.
-   */
-  async function publish(type: string, id: string, locale: string, lockToken: string, options: { requireSlug?: boolean } = {}): Promise<string> {
-    const { data, error } = await (await getAuthClient(request)).rpc('cms_entry_publish', {
-      entry_type: type,
-      entry_id: id,
-      entry_locale: locale,
-      lock_token: lockToken,
-      require_slug: options.requireSlug ?? false,
-    })
-
-    if (error) {
-      throw toCmsDataError(error, `Failed to publish the entry ${id}`)
-    }
-
-    return data
-  }
-
-  async function restore(
-    type: string,
-    id: string,
-    locale: string,
-    revisionId: string,
-    lockToken: string,
-    options: { replaceDraft?: boolean } = {},
-  ): Promise<string | null> {
-    const { data, error } = await (await getAuthClient(request)).rpc('cms_entry_restore', {
-      entry_type: type,
-      entry_id: id,
-      entry_locale: locale,
-      revision_id: revisionId,
-      lock_token: lockToken,
-      replace_draft: options.replaceDraft ?? false,
-    })
-
-    if (error) {
-      throw toCmsDataError(error, `Failed to restore a revision of the entry ${id}`)
-    }
-
-    return data ?? null
-  }
-
-  /** Publications of the entry in one locale, newest first; content is not loaded. */
-  async function listRevisions(id: string, locale: string): Promise<CmsPageRevision[]> {
-    const { data, error } = await (await getAuthClient(request))
-      .from('cms_page_revisions')
-      .select('id, locale, created_at')
-      .eq('page_id', id)
-      .eq('locale', locale)
-      .order('created_at', { ascending: false })
-      .limit(REVISIONS_LIMIT)
-
-    if (error) {
-      throw toCmsDataError(error, `Failed to load the revisions of the entry ${id}`)
-    }
-
-    return data.map(row => ({ id: row.id, locale: row.locale, createdAt: row.created_at }))
-  }
-
-  /** One publication of this entry in this locale; null when it is gone or not the entry's. */
-  async function getRevision(revisionId: string, id: string, locale: string): Promise<CmsPageRevision | null> {
-    if (!UUID_PATTERN.test(revisionId) || !UUID_PATTERN.test(id)) {
-      return null
-    }
-
-    const { data, error } = await (await getAuthClient(request))
-      .from('cms_page_revisions')
-      .select('id, locale, created_at')
-      .eq('id', revisionId)
-      .eq('page_id', id)
-      .eq('locale', locale)
-      .maybeSingle()
-
-    if (error) {
-      throw toCmsDataError(error, `Failed to load a revision of the entry ${id}`)
-    }
-
-    return data ? { id: data.id, locale: data.locale, createdAt: data.created_at } : null
-  }
-
   async function acquireLock(type: string, id: string): Promise<string> {
     const { data, error } = await (await getAuthClient(request)).rpc('cms_entry_lock_acquire', { entry_type: type, entry_id: id })
 
@@ -446,18 +361,24 @@ export function createEntriesRepository(request?: H3Event, options: EntriesRepos
     unloadRelease.release('cms_entry_lock_release', { entry_type: type, entry_id: id, lock_token: lockToken })
   }
 
-  /** Takes the entry off the public site, keeping everything. Requires `pages.publish`. */
-  async function archive(type: string, id: string): Promise<void> {
-    const { error } = await (await getAuthClient(request)).rpc('cms_entry_archive', { entry_type: type, entry_id: id })
+  /**
+   * Takes the entry off the public site, keeping everything. Requires
+   * `pages.publish`. Returns the marker of the state it left: Undo
+   * (`unarchive`) confirms with it (020).
+   */
+  async function archive(type: string, id: string): Promise<string> {
+    const { data, error } = await (await getAuthClient(request)).rpc('cms_entry_archive', { entry_type: type, entry_id: id })
 
     if (error) {
       throw toCmsDataError(error, `Failed to archive the entry ${id}`)
     }
+
+    return data
   }
 
   /** Takes an entry off the site from the editor that holds its lock (archive refuses an entry open in an editor). */
-  async function takeOff(type: string, id: string, lockToken: string): Promise<void> {
-    const { error } = await (await getAuthClient(request)).rpc('cms_entry_take_off', {
+  async function takeOff(type: string, id: string, lockToken: string): Promise<string> {
+    const { data, error } = await (await getAuthClient(request)).rpc('cms_entry_take_off', {
       entry_type: type,
       entry_id: id,
       lock_token: lockToken,
@@ -466,6 +387,8 @@ export function createEntriesRepository(request?: H3Event, options: EntriesRepos
     if (error) {
       throw toCmsDataError(error, `Failed to take the entry ${id} off the site`)
     }
+
+    return data
   }
 
   /** Deletes an entry for good: one that is not on the site, from the editor that holds its lock. */
@@ -481,12 +404,15 @@ export function createEntriesRepository(request?: H3Event, options: EntriesRepos
     }
   }
 
-  async function unarchive(type: string, id: string): Promise<void> {
-    const { error } = await (await getAuthClient(request)).rpc('cms_entry_unarchive', { entry_type: type, entry_id: id })
-
-    if (error) {
-      throw toCmsDataError(error, `Failed to unarchive the entry ${id}`)
-    }
+  /**
+   * Puts an entry taken off the site back as it was published (020-2): its
+   * drafts stay drafts, and `incomplete` when an active language lacks its
+   * texts on the site. Confirmed with `marker` (what `archive` returned):
+   * `changed` when someone acted on it since. Entries are judged by the
+   * deployed schema (`schemaHash`).
+   */
+  async function unarchive(type: string, id: string, marker: string, schemaHash: string | null): Promise<void> {
+    await createItemsRepository(request).unarchive({ entry: id, type }, schemaHash, marker)
   }
 
   /**
@@ -600,10 +526,6 @@ export function createEntriesRepository(request?: H3Event, options: EntriesRepos
     getEditable,
     getLocaleStates,
     saveDraft,
-    publish,
-    restore,
-    listRevisions,
-    getRevision,
     acquireLock,
     heartbeatLock,
     releaseLock,

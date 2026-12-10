@@ -8,13 +8,19 @@ import type {
   CmsPageEditable,
   CmsPageLocaleState,
   CmsPageLockStatus,
-  CmsPageRevision,
 } from '../types/pages'
 import type { CmsImageValue, CmsMedia, CmsMediaMap } from '../types/media'
 import type { CmsCollectionItem } from '../types/primitives'
 import { withOverrides } from '../primitives/collection'
 import { applyTranslation, pruneTranslation, translationLeaf, type CmsTranslation } from '../primitives/translation'
 import type { CmsPageFieldRegistration } from '../data/repositories/pages.repository'
+import {
+  itemRefusalError,
+  type CmsItemGaps,
+  type CmsItemPreview,
+  type CmsItemPublishResult,
+  type CmsItemVersion,
+} from '../data/repositories/items.repository'
 import type { FieldIssueKind, FieldKind, FieldRegistration } from './kinds'
 import {
   canSetAt,
@@ -44,16 +50,23 @@ export interface EditorRepository {
    */
   registerFields(key: string, editPath: string, fields: CmsPageFieldRegistration[]): Promise<void>
   saveDraft(key: string, locale: string, content: CmsPageContent, lockToken: string): Promise<string | null>
-  publish(key: string, locale: string, lockToken: string): Promise<string>
-  restore(
-    key: string,
-    locale: string,
-    revisionId: string,
-    lockToken: string,
-    options?: { replaceDraft?: boolean },
-  ): Promise<string | null>
-  listRevisions(key: string, locale: string): Promise<CmsPageRevision[]>
-  getRevision(id: string, key: string, locale: string): Promise<CmsPageRevision | null>
+  /**
+   * What a publication of the item would do now (020): its marker, the drafts
+   * of every language, what it would leave untranslated.
+   */
+  preview(key: string): Promise<CmsItemPreview>
+  /** Publishes the item in every language, confirmed with the marker of a preview (020-1). */
+  publish(key: string, lockToken: string, confirm: { marker: string, versionId: string }): Promise<CmsItemPublishResult>
+  /**
+   * A version back into the drafts of every language it holds, confirmed with
+   * the marker of a preview. Drafts there are replaced only with
+   * `replaceDrafts` (the person saw which); otherwise `conflict`.
+   */
+  restore(key: string, revisionId: string, lockToken: string, confirm: { marker: string, replaceDrafts: boolean }): Promise<void>
+  /** A page of the history of the item (020-7): versions and legacy revisions, newest first, after `after`. */
+  listVersions(key: string, after: Pick<CmsItemVersion, 'createdAt' | 'revision'> | null): Promise<{ versions: CmsItemVersion[], total: number }>
+  /** The row of the history a revision belongs to (a link from Activity); null: not this item's. */
+  versionOf(key: string, revision: string): Promise<CmsItemVersion | null>
   acquireLock(key: string): Promise<string>
   heartbeatLock(key: string, lockToken: string): Promise<void>
   releaseLock(key: string, lockToken: string): Promise<void>
@@ -298,6 +311,8 @@ export function createEditorEngine(options: EditorEngineOptions) {
   const saveError = shallowRef<unknown>(null)
   const publishing = ref(false)
   const publishError = shallowRef<unknown>(null)
+  /** What the last refused publication would have left untranslated (020-2). */
+  const publishGaps = shallowRef<CmsItemGaps[]>([])
   const removing = ref(false)
   const takingOff = ref(false)
   const takeOffError = shallowRef<unknown>(null)
@@ -341,8 +356,8 @@ export function createEditorEngine(options: EditorEngineOptions) {
   /** Id of the last Undo step; 0 when there is none. */
   const lastStepId = computed(() => undoStack.at(-1)?.id ?? 0)
   /** Something differs from Published: a saved Draft or local changes. */
-  /** Publish of the original puts an entry taken off the site back; a translation does not. */
-  const putsBack = computed(() => offSite.value && !translating.value)
+  /** Publish puts an entry taken off the site back, from any language: the item is published whole (020-1). */
+  const putsBack = computed(() => offSite.value)
   const hasUnpublished = computed(() => hasDraft.value || putsBack.value || current.value !== publishedSnapshot.value)
 
   const issues = computed<ValidationIssue[]>(() => {
@@ -673,33 +688,80 @@ export function createEditorEngine(options: EditorEngineOptions) {
   }
 
   /**
-   * Publish promotes the saved Draft: only saved content goes live (MASTER_PLAN
-   * C-61). Unsaved changes are saved first, so one click publishes what the
-   * editor sees.
+   * What Publish would do now (020): unsaved changes are saved first, so the
+   * preview is of what the editor sees. Null when it cannot be read (the
+   * error is in `publishError` or `saveError`).
    */
-  async function publish(): Promise<boolean> {
+  async function previewPublish(): Promise<CmsItemPreview | null> {
+    if (readOnly.value || !lockToken) {
+      return null
+    }
+
+    publishError.value = null
+
+    try {
+      if (!await save()) {
+        return null
+      }
+
+      return await repository.preview(requireEntity())
+    } catch (error) {
+      handleLockError(error)
+      publishError.value = error
+      return null
+    }
+  }
+
+  /**
+   * Publish puts the item on the site in every language at once (020-1): the
+   * saved drafts of all its languages, confirmed with the marker of `preview`:
+   * the preview the person saw (`previewPublish`), never one read now (C-7).
+   * Only saved content goes live (MASTER_PLAN C-61). Refused when the item changed since the
+   * preview (`changed`) or would leave texts untranslated (`incomplete`, the
+   * gaps in `publishGaps`).
+   */
+  async function publish(preview: CmsItemPreview): Promise<boolean> {
     if (readOnly.value || !lockToken || issues.value.length > 0) {
       return false
     }
 
     publishing.value = true
     publishError.value = null
+    publishGaps.value = []
 
     try {
       if (!await save()) {
         return false
       }
 
-      // Nothing to publish, unless the document is off the site: then Publish puts it back.
-      if ((!hasDraft.value && !putsBack.value) || !lockToken) {
+      const key = requireEntity()
+
+      // Nothing to publish in any language, unless the document is off the site: then Publish puts it back.
+      if (preview.blocked === 'no_draft' || !lockToken) {
         return true
       }
 
-      publishedAt.value = await repository.publish(requireEntity(), requireLocale(), lockToken)
+      if (preview.gaps.length > 0) {
+        publishGaps.value = preview.gaps
+        throw itemRefusalError('incomplete', 'Failed to publish')
+      }
+
+      if (!preview.marker) {
+        throw itemRefusalError('not_found', 'Failed to publish')
+      }
+
+      const result = await repository.publish(key, lockToken, { marker: preview.marker, versionId: crypto.randomUUID() })
+
+      if (result.status === 'skipped') {
+        publishGaps.value = result.gaps
+        throw itemRefusalError(result.reason ?? 'changed', 'Failed to publish')
+      }
+
+      publishedAt.value = result.publishedAt ?? publishedAt.value
       publishedSnapshot.value = savedSnapshot.value
       hasDraft.value = false
       offSite.value = false
-      basePublished.value = basePublished.value || !translating.value
+      basePublished.value = basePublished.value || !translating.value || result.locales.includes(defaultLocale.value ?? '')
       draftSavedAt.value = null
       // Undo must not step back past what is now live (C-64).
       undoStack.splice(0)
@@ -786,20 +848,30 @@ export function createEditorEngine(options: EditorEngineOptions) {
     }
   }
 
-  async function listRevisions() {
-    return repository.listRevisions(requireEntity(), requireLocale())
+  /** A page of the history of the item: every language of each publication (020-7). */
+  async function listVersions(after: Pick<CmsItemVersion, 'createdAt' | 'revision'> | null = null) {
+    return repository.listVersions(requireEntity(), after)
   }
 
-  /** A publication of this page in this locale, or null (deleted, another page or language). */
-  async function getRevision(id: string) {
-    return repository.getRevision(id, requireEntity(), requireLocale())
+  /** The row of the history a revision belongs to, or null (deleted, another item). */
+  async function versionOf(revision: string) {
+    return repository.versionOf(requireEntity(), revision)
+  }
+
+  /** The item as the server has it now (020): its marker and the drafts of every language, for a confirmation. */
+  async function previewItem(): Promise<CmsItemPreview> {
+    await saving
+    return repository.preview(requireEntity())
   }
 
   /**
-   * Restores a revision into the Draft. Local unsaved changes are dropped:
-   * the caller confirms that first. Resolves false when it did not happen.
+   * Restores a version into the drafts of every language it holds (020-1; a
+   * revision from before 020: its own language), confirmed with what the
+   * person saw (`previewItem`): its marker, and whether they accepted that the
+   * drafts it listed are replaced. Local unsaved changes are dropped: the
+   * caller confirms that first. Resolves false when it did not happen.
    */
-  async function restore(revisionId: string): Promise<boolean> {
+  async function restore(revisionId: string, confirmed: { marker: string, replaceDrafts: boolean }): Promise<boolean> {
     await saving
 
     if (readOnly.value || !lockToken) {
@@ -809,9 +881,9 @@ export function createEditorEngine(options: EditorEngineOptions) {
     const key = requireEntity()
 
     try {
-      const savedAt = await repository.restore(key, requireLocale(), revisionId, lockToken, { replaceDraft: true })
+      await repository.restore(key, revisionId, lockToken, confirmed)
       const editable = await repository.getEditable(key, requireLocale())
-      const draft = savedAt ? editable.draft : null
+      const draft = editable.draft
       const start = draft ? toDocument(draft) : parseDocument(publishedSnapshot.value)
 
       addMedia(editable.media)
@@ -987,79 +1059,6 @@ export function createEditorEngine(options: EditorEngineOptions) {
     return keys
   })
 
-  /**
-   * The languages whose translation lacks texts the original has, with how many
-   * (for the question before Publish). Only the fields on screen are known to
-   * the Engine, which is what the editor sees. The edited translation counts
-   * as it is on screen, the others as they are stored (Draft, else Published).
-   * A language that cannot be read is left out: this is a hint, not a gate.
-   */
-  async function translationGaps(locales: string[]): Promise<Array<{ locale: string, missing: number }>> {
-    const key = entity.value?.key
-
-    if (!key || locales.length === 0) {
-      return []
-    }
-
-    const original = translating.value ? base.value : document.value
-    const addresses = new Set<string>()
-
-    for (const field of fields.values()) {
-      const address = translationLeaf(field.kind, field.key)
-
-      if (!address || field.kind === 'background') {
-        continue
-      }
-
-      if (field.kind === 'image'
-        && (field.api.decorative() || (getAt(original, field.key) as CmsImageValue | undefined)?.decorative)) {
-        continue
-      }
-
-      if (!canSetAt(original, field.key)) {
-        continue
-      }
-
-      // Text to translate: stored in the original, or the default from the page's code.
-      const fromCode = field.defaultText?.()
-        ?? (field.kind === 'link' || field.kind === 'button' ? field.api.defaultLabel() : undefined)
-        ?? (field.kind === 'image' ? field.api.defaultAlt() : undefined)
-
-      if ((textOf(getAt(original, address)) ?? '').trim() !== '' || (fromCode ?? '').trim() !== '') {
-        addresses.add(address)
-      }
-    }
-
-    if (addresses.size === 0) {
-      return []
-    }
-
-    const gaps: Array<{ locale: string, missing: number }> = []
-
-    for (const code of locales) {
-      try {
-        const stored = translating.value && code === locale.value
-          ? translation.value
-          : await readTranslation(key, code)
-        const missing = [...addresses].filter(address => !Object.hasOwn(stored, address)).length
-
-        if (missing > 0) {
-          gaps.push({ locale: code, missing })
-        }
-      } catch {
-        // Left out.
-      }
-    }
-
-    return gaps
-  }
-
-  async function readTranslation(key: string, code: string): Promise<CmsTranslation> {
-    const editable = await repository.getEditable(key, code)
-    return toDocument(editable.draft ?? editable.published) as CmsTranslation
-  }
-
-  /** Value of a field in the default locale, for "Original" hints in a translation. */
   function baseValue(key: string): unknown {
     return getAt(base.value, key)
   }
@@ -1470,6 +1469,7 @@ export function createEditorEngine(options: EditorEngineOptions) {
     saveError,
     publishing,
     publishError,
+    publishGaps,
     lock,
     lockHolder,
     issues,
@@ -1493,9 +1493,11 @@ export function createEditorEngine(options: EditorEngineOptions) {
     releaseOnUnload,
     // persistence
     save,
+    previewPublish,
     publish,
-    listRevisions,
-    getRevision,
+    listVersions,
+    versionOf,
+    previewItem,
     restore,
     // editing
     get,
@@ -1515,7 +1517,6 @@ export function createEditorEngine(options: EditorEngineOptions) {
     undo,
     redo,
     registerCollectionDefaults,
-    translationGaps,
     collectionItems,
     addItem,
     duplicateItem,

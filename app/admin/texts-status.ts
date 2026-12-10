@@ -1,4 +1,4 @@
-import type { CmsTextsDraft } from '../data/repositories/texts-documents.repository'
+import type { CmsItemDraft, CmsItemPreview, CmsItemTarget } from '../data/repositories/items.repository'
 import type { CmsTextsDocument, CmsTextUnit } from '../data/repositories/texts-screen.repository'
 import { countCharacters, hasText, originalOf, plainOf, type TextRow } from './texts-rows'
 
@@ -8,39 +8,52 @@ import { countCharacters, hasText, originalOf, plainOf, type TextRow } from './t
  * screen already reads; nothing here decides what can be published.
  */
 
-// ── The status of the open document ──────────────────────────────────
+// ── The key of an item ───────────────────────────────────────────────
+
+/**
+ * The one key of an item, for every map of items (Texts, CSV Review, their
+ * previews, autosave): the same whatever the order of the keys of its target
+ * (the server answers with targets as jsonb, which reorders them) and the
+ * case of an entry id. An entry is its id alone: ids are unique across types.
+ */
+export function itemTargetKey(target: CmsItemTarget): string {
+  return 'page' in target ? `page:${target.page}` : 'texts' in target ? `texts:${target.texts}` : `entry:${target.entry.toLowerCase()}`
+}
+
+// ── The status of the open item (020-3) ──────────────────────────────
 
 export type TextsSaveState = 'saved' | 'saving' | 'error' | 'conflict'
 
-export type TextsDocumentStatus =
+export type TextsItemStatus =
   | 'conflict'
   | 'error'
   | 'saving'
-  | 'unpublished'
-  | 'draft'
-  | 'published'
-  | 'untranslated'
+  | 'offSite'
+  | 'changes'
+  | 'live'
 
 /**
- * One status next to the title. A save that failed or is in conflict comes
- * first, then a save that runs; then the document as stored:
- *   - `unpublished`: the entry is not on the site (archived, or its draft is
- *     refused as `entry_off_site`, the server's answer);
- *   - `draft`: a draft of this language is stored;
- *   - `published`: no draft, and the language has stored texts — with no
- *     draft they are the published ones (the working state is draft ?? published);
- *   - `untranslated`: a translation with no draft and no stored translation.
- * Null when the data does not say (e.g. a page whose texts are all from code):
- * never "Published" because of a fallback.
+ * One status next to the title, of the item as a whole (every language, not
+ * the one shown, 020-3). A save that failed or is in conflict comes first,
+ * then a save that runs; then the item:
+ *   - `offSite`: an entry that is not on the site (taken off, or never
+ *     published in its original);
+ *   - `changes`: a draft in any language (the list of items with changes, or
+ *     the draft of the language on screen while that list is not known);
+ *   - `live`: on the site, no draft.
+ * Null while it is not known (no document, or the list of changes not read
+ * yet and no draft on screen): never "On the site" by a guess. How much is
+ * translated is not a status: the counters say it.
  */
-export function documentStatus(input: {
+export function itemStatus(input: {
   save: TextsSaveState
-  document: Pick<CmsTextsDocument, 'kind' | 'archived' | 'draftUpdatedAt' | 'units'> | null
-  /** The draft of this document in the drafts list of the language, if listed. */
-  draft: Pick<CmsTextsDraft, 'publishReason'> | null
-  translating: boolean
-}): TextsDocumentStatus | null {
-  const { save, document, draft, translating } = input
+  document: Pick<CmsTextsDocument, 'kind' | 'archived' | 'draftUpdatedAt'> | null
+  /** The item in the list of changes, null when it has none there. */
+  item: Pick<CmsItemDraft, 'live'> | null
+  /** The list of changes is the latest answer. */
+  known: boolean
+}): TextsItemStatus | null {
+  const { save, document, item, known } = input
 
   if (save !== 'saved') {
     return save
@@ -50,21 +63,129 @@ export function documentStatus(input: {
     return null
   }
 
-  if (document.kind === 'entry' && (document.archived || draft?.publishReason === 'entry_off_site')) {
-    return 'unpublished'
+  if (document.kind === 'entry' && (document.archived || item?.live === false)) {
+    return 'offSite'
   }
 
-  if (document.draftUpdatedAt) {
-    return 'draft'
+  if (item || document.draftUpdatedAt) {
+    return 'changes'
   }
 
-  const stored = document.units.some(unit => (translating ? unit.translation : unit.original) !== null)
+  return known ? 'live' : null
+}
 
-  if (stored) {
-    return 'published'
+// ── Save to site (020-3) ─────────────────────────────────────────────
+
+/**
+ * Why the Texts screen cannot save an item on the site, by its preview, in
+ * the order a person can act on it:
+ *   - `not_found`: gone; `no_draft`: nothing left to save;
+ *   - `not_live`: an entry not on the site — its changes stay in the draft,
+ *     it is published in its editor;
+ *   - `open_in_editor`: someone has it open in an editor (Content Lock);
+ *   - `schema`: the schema of this build is not the server's;
+ *   - `other_changes`: a draft in some language changes more than texts —
+ *     published in the editor;
+ *   - `incomplete`: the changes add untranslated texts (the gaps say where).
+ * Null: it can go (the server checks again).
+ */
+export type TextsItemBlock = 'not_found' | 'no_draft' | ItemCommonBlock | 'incomplete'
+
+/**
+ * The reasons an item cannot go on the site from the Texts screen or from a
+ * CSV import alike (020-3, 020-6), in this order. Each adds its own after:
+ * Texts `no_draft` and `incomplete`, an import its forecast of the gaps the
+ * file fills. Null: none of them.
+ */
+export type ItemCommonBlock = 'not_found' | 'not_live' | 'open_in_editor' | 'schema' | 'other_changes'
+
+export function itemCommonBlock(preview: CmsItemPreview): ItemCommonBlock | null {
+  if (!preview.marker || preview.blocked === 'not_found') {
+    return 'not_found'
   }
 
-  return translating && document.units.some(unit => unit.counted) ? 'untranslated' : null
+  if (preview.kind === 'entry' && !preview.live) {
+    return 'not_live'
+  }
+
+  if (preview.openInEditor) {
+    return 'open_in_editor'
+  }
+
+  if (preview.blocked === 'schema') {
+    return 'schema'
+  }
+
+  if (preview.locales.some(language => language.otherChanges)) {
+    return 'other_changes'
+  }
+
+  return null
+}
+
+export function itemBlock(preview: CmsItemPreview): TextsItemBlock | null {
+  // Gone comes first (`itemCommonBlock`), then nothing left to save.
+  if (preview.marker && preview.blocked === 'no_draft') {
+    return 'no_draft'
+  }
+
+  const common = itemCommonBlock(preview)
+
+  if (common) {
+    return common
+  }
+
+  if (preview.blocked === 'incomplete' || preview.gaps.some(gap => gap.count > 0)) {
+    return 'incomplete'
+  }
+
+  return null
+}
+
+export interface SaveSummary {
+  /** Items that go on the site. */
+  ready: CmsItemPreview[]
+  /** Items that stay in their drafts, with why. */
+  blocked: Array<{ preview: CmsItemPreview, block: TextsItemBlock }>
+  /** Texts and values the ready items change, over every language. */
+  changes: number
+  /** The languages whose drafts go on the site, in the order of the site. */
+  locales: string[]
+  /** Some of what goes is someone else's work. */
+  others: boolean
+}
+
+/** What "Save changes to site" would do with these previews: the numbers its confirmation shows. */
+export function saveSummary(previews: readonly CmsItemPreview[], order: readonly string[] = []): SaveSummary {
+  const ready: CmsItemPreview[] = []
+  const blocked: SaveSummary['blocked'] = []
+
+  for (const preview of previews) {
+    const block = itemBlock(preview)
+
+    if (block) {
+      blocked.push({ preview, block })
+    } else {
+      ready.push(preview)
+    }
+  }
+
+  const drafted = ready.flatMap(preview => preview.locales.filter(language => language.draftUpdatedAt))
+  const locales = [...new Set(drafted.map(language => language.locale))]
+    .sort((a, b) => rank(order, a) - rank(order, b) || a.localeCompare(b))
+
+  return {
+    ready,
+    blocked,
+    changes: drafted.reduce((sum, language) => sum + (language.changes ?? 0), 0),
+    locales,
+    others: drafted.some(language => !language.draftMine),
+  }
+}
+
+function rank(order: readonly string[], code: string): number {
+  const index = order.indexOf(code)
+  return index === -1 ? order.length : index
 }
 
 // ── Counters of the navigation ───────────────────────────────────────
@@ -193,13 +314,6 @@ export function duplicateOriginals(rows: readonly TextRow[]): Set<string> {
   return duplicates
 }
 
-// ── Review changes ───────────────────────────────────────────────────
-
-/** The tab the dialog opens on: what can be published, else what needs its editor. */
-export function initialReviewTab(ready: number, blocked: number): 'ready' | 'blocked' {
-  return ready > 0 || blocked === 0 ? 'ready' : 'blocked'
-}
-
 // ── Fixes after the author's review of 019 ───────────────────────────
 
 /**
@@ -228,16 +342,4 @@ export function withSectionStarts(rows: readonly TextRow[]): TextRow[] {
     const sectionStart = row.meta.section && row.meta.section !== previous?.meta.section ? row.meta.section : null
     return sectionStart === row.sectionStart ? row : { ...row, sectionStart }
   })
-}
-
-/**
- * Refusals of Discard that do not pass by themselves: the draft has changes
- * from an editor, the entry has no published version to go back to, the
- * schema is not this build's. "Revert to published" is not offered for them
- * (the server's answer in the drafts list; it still checks every Discard).
- */
-const LASTING_DISCARD_REFUSALS = new Set(['other_changes', 'entry_initial_draft', 'schema', 'permission', 'not_found'])
-
-export function discardRefused(draft: Pick<CmsTextsDraft, 'discardReason'> | null | undefined): boolean {
-  return Boolean(draft?.discardReason && LASTING_DISCARD_REFUSALS.has(draft.discardReason))
 }

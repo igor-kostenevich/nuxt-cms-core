@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { itemPreview, itemPublished } from './fixtures/item-publication'
 import { CmsDataError } from '../app/data/errors'
 import { createEditorEngine, type EditorRepository } from '../app/editor/engine'
 import type { FieldRegistration } from '../app/editor/kinds'
@@ -56,16 +57,25 @@ function memoryEntries(user: string, store = new Map<string, StoredEntry>()) {
       entry(id).draft[locale] = structuredClone(content)
       return '2026-11-24T10:00:00Z'
     }),
-    publish: vi.fn(async (id: string, locale: string, token: string) => {
+    // An item is published whole (020-1): the drafts of every language go.
+    preview: vi.fn(async (id: string) => itemPreview({
+      target: { entry: id, type: 'job' },
+      kind: 'entry',
+      marker: `m-${Object.keys(entry(id).draft).join(',')}`,
+      blocked: Object.keys(entry(id).draft).length > 0 ? null : 'no_draft',
+    })),
+    publish: vi.fn(async (id: string, token: string, confirm: { marker: string }) => {
       checkToken(id, token)
       const found = entry(id)
-      found.published[locale] = found.draft[locale]!
-      found.draft = Object.fromEntries(Object.entries(found.draft).filter(([code]) => code !== locale))
-      return '2026-11-24T11:00:00Z'
+      expect(confirm.marker).toBe(`m-${Object.keys(found.draft).join(',')}`)
+      const locales = Object.keys(found.draft)
+      Object.assign(found.published, found.draft)
+      found.draft = {}
+      return itemPublished({ target: { entry: id, type: 'job' }, locales, publishedAt: '2026-11-24T11:00:00Z' })
     }),
-    restore: vi.fn(async () => null),
-    listRevisions: vi.fn(async () => []),
-    getRevision: vi.fn(async () => null),
+    restore: vi.fn(async () => undefined),
+    listVersions: vi.fn(async () => ({ versions: [], total: 0 })),
+    versionOf: vi.fn(async () => null),
     acquireLock: vi.fn(async (id: string) => {
       const found = entry(id)
 
@@ -155,7 +165,7 @@ describe('G2: a new entry is created on its first save', () => {
     await engine.load('new')
 
     engine.set('title', 'Designer')
-    expect(await engine.publish()).toBe(true)
+    expect(await engine.publish((await engine.previewPublish())!)).toBe(true)
     expect(entries.create).toHaveBeenCalledTimes(1)
     expect(entries.store.get('entry-1')!.published.en).toEqual({ title: 'Designer' })
     expect(engine.dirty.value).toBe(false)
@@ -229,7 +239,7 @@ describe('G2: form fields on the Engine', () => {
     await engine.load('new')
 
     expect(engine.issues.value).toEqual([expect.objectContaining({ key: 'title', kind: 'required' })])
-    expect(await engine.publish()).toBe(false)
+    expect(await engine.publish((await engine.previewPublish())!)).toBe(false)
 
     engine.set('title', 'Far too long title')
     expect(engine.issues.value).toEqual([expect.objectContaining({ key: 'title', kind: 'maxLength' })])

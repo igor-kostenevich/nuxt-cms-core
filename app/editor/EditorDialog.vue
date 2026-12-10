@@ -81,6 +81,17 @@ function onBackdrop(event: MouseEvent) {
         >
           {{ ui.state.dialog.body }}
         </p>
+        <ul
+          v-if="ui.state.dialog.lines?.length"
+          class="ed-dialog__lines"
+        >
+          <li
+            v-for="line in ui.state.dialog.lines"
+            :key="line"
+          >
+            {{ line }}
+          </li>
+        </ul>
         <div
           v-if="ui.state.dialog.notice"
           class="ed-dialog__notice"
@@ -93,7 +104,14 @@ function onBackdrop(event: MouseEvent) {
             v-if="ui.state.dialog.noticeItems?.length"
             class="ed-dialog__notice-details"
           >
-            <summary>{{ ui.state.dialog.noticeToggle }}</summary>
+            <summary>
+              {{ ui.state.dialog.noticeToggle }}
+              <Icon
+                name="lucide:chevron-down"
+                class="cms-disclosure"
+                aria-hidden="true"
+              />
+            </summary>
             <ul>
               <li
                 v-for="item in ui.state.dialog.noticeItems"
@@ -104,12 +122,6 @@ function onBackdrop(event: MouseEvent) {
             </ul>
           </details>
         </div>
-        <AdminCheckbox
-          v-if="ui.state.dialog.checkbox"
-          v-model="ui.state.dialog.checked"
-          :label="ui.state.dialog.checkbox"
-          class="ed-dialog__remember"
-        />
         <div class="ed-dialog__actions">
           <AdminButton
             variant="secondary"

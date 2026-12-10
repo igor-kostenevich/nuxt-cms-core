@@ -57,6 +57,45 @@ function count(event: CmsActivityEvent): number {
   return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 1
 }
 
+/**
+ * What a publication or a restored version holds (020-7): its languages, and
+ * where it was published from — only as its event says (a CSV import or
+ * Texts; Edit Mode and the entry editor say nothing). An event without them
+ * (before 020) adds nothing.
+ */
+export function versionSuffix(event: CmsActivityEvent, t: Translate): string {
+  if (event.action !== 'publish' && event.action !== 'restore') {
+    return ''
+  }
+
+  const raw = event.details?.locales
+  const locales = Array.isArray(raw) ? raw.filter((code): code is string => typeof code === 'string' && /^[\w-]{1,20}$/.test(code)) : []
+  const source = event.details?.source
+  const parts: string[] = []
+
+  if (locales.length > 0) {
+    parts.push(locales.map(code => code.toUpperCase()).join(', '))
+  }
+
+  if (event.action === 'publish' && (source === 'csv' || source === 'texts')) {
+    parts.push(t(`cms.activity.source.${source}`))
+  }
+
+  return parts.length > 0 ? ` · ${parts.join(' · ')}` : ''
+}
+
+/**
+ * The one language a line of Activity names under its title: none when the
+ * title already names the languages of a version (`details.locales`, 020-7) —
+ * the event's own `locale` (the language it was confirmed in) would contradict
+ * them; an event before 020 keeps its language.
+ */
+export function eventLocale(event: CmsActivityEvent): string | null {
+  const raw = event.details?.locales
+  const versioned = (event.action === 'publish' || event.action === 'restore') && Array.isArray(raw) && raw.length > 0
+  return versioned ? null : event.locale ?? null
+}
+
 function pageTitle(event: CmsActivityEvent, lookups: ActivityLookups): string {
   const path = event.entityId ? lookups.editPaths.get(event.entityId) ?? null : null
   return pageName(path, lookups.languageCodes, lookups.t('cms.activity.homePage'))
@@ -156,7 +195,7 @@ function entryRow(event: CmsActivityEvent, lookups: ActivityLookups): ActivityRo
   const name = event.entityLabel ?? t('cms.pages.type.untitled')
   const known = ENTRY_ACTIONS.includes(event.action)
   const title = known
-    ? t(`cms.activity.events.entry.${event.action}`, { name, type: typeName })
+    ? `${t(`cms.activity.events.entry.${event.action}`, { name, type: typeName })}${versionSuffix(event, t)}`
     : t('cms.activity.events.unknown', { action: event.action, name })
 
   if (!type || !lookups.can('pages.edit') || !/^[a-z][a-z0-9-]{0,39}$/.test(typeKey)) {
@@ -200,7 +239,8 @@ function textsRow(event: CmsActivityEvent, lookups: ActivityLookups): ActivityRo
   const key = event.entityLabel ?? ''
   const name = humanize(key)
   const known = event.action === 'publish' || event.action === 'restore'
-  const language = event.locale ? ` · ${event.locale}` : ''
+  // A version names its languages; an event before 020, the one language it was about.
+  const language = versionSuffix(event, t) || (event.locale ? ` · ${event.locale}` : '')
 
   if (!known) {
     return { title: t('cms.activity.events.unknown', { action: event.action, name }), link: null }
@@ -225,7 +265,7 @@ export function describeActivity(event: CmsActivityEvent, lookups: ActivityLooku
       const known = ['publish', 'restore', 'force_unlock'].includes(event.action)
       return {
         title: known
-          ? t(`cms.activity.events.page.${event.action}`, { name })
+          ? `${t(`cms.activity.events.page.${event.action}`, { name })}${versionSuffix(event, t)}`
           : t('cms.activity.events.unknown', { action: event.action, name }),
         link: pageLink(event, lookups),
       }

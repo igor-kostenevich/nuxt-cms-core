@@ -481,7 +481,7 @@ select is(
 
 select ok(
   not has_function_privilege('authenticated', 'public.cms_texts_units(text, uuid, text, jsonb, jsonb)', 'execute')
-    and not has_function_privilege('authenticated', 'public.cms_texts_values(text, uuid, text, jsonb, text)', 'execute'),
+    and not has_function_privilege('authenticated', 'public.cms_texts_values(text, uuid, text, jsonb, text, text)', 'execute'),
   'the definition of texts is internal'
 );
 

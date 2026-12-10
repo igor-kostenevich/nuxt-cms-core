@@ -76,50 +76,6 @@ describe('TextsDocumentsRepository (010c-1)', () => {
       .rejects.toMatchObject({ code: mapped })
   })
 
-  // The marker is compared in SQL to the microsecond: it must reach the RPC unchanged.
-  it('publishes with the draft time exactly as read and reports each document', async () => {
-    response = {
-      data: [
-        { target: { page: 'home' }, status: 'published', reason: null },
-        { target: { entry: 'e1', type: 'post' }, status: 'skipped', reason: 'other_changes' },
-      ],
-      error: null,
-    }
-    const items = [
-      { target: { page: 'home' }, draftUpdatedAt: '2026-12-01T10:00:00.000001+00:00' },
-      { target: { entry: 'e1', type: 'post' }, draftUpdatedAt: '2026-12-01T10:00:00.5+00:00' },
-    ]
-
-    await expect(createTextsDocumentsRepository().publish('uk', items, 'h')).resolves.toEqual([
-      { target: { page: 'home' }, status: 'published', reason: null },
-      { target: { entry: 'e1', type: 'post' }, status: 'skipped', reason: 'other_changes' },
-    ])
-    expect(rpcCalls).toEqual([['cms_texts_publish', { target_locale: 'uk', items, schema_hash: 'h' }]])
-  })
-
-  it('discards through its own RPC', async () => {
-    response = { data: [{ target: { texts: 'nav' }, status: 'discarded', reason: null }], error: null }
-
-    await expect(createTextsDocumentsRepository().discard('en', [{ target: { texts: 'nav' }, draftUpdatedAt: 't' }], 'h'))
-      .resolves.toEqual([{ target: { texts: 'nav' }, status: 'discarded', reason: null }])
-    expect(rpcCalls[0]![0]).toBe('cms_texts_discard')
-  })
-
-  it('lists drafts with the marker as a string and the reasons', async () => {
-    response = {
-      data: [{
-        target: { texts: 'nav' }, kind: 'texts', label: 'nav', entry_type: null,
-        draft_updated_at: '2026-12-01 10:00:00.123456+00', publish_reason: 'permission', discard_reason: null,
-      }],
-      error: null,
-    }
-
-    await expect(createTextsDocumentsRepository().drafts('en', 'h')).resolves.toEqual([{
-      target: { texts: 'nav' }, kind: 'texts', label: 'nav', entryType: null,
-      draftUpdatedAt: '2026-12-01 10:00:00.123456+00', publishReason: 'permission', discardReason: null,
-    }])
-  })
-
   it('reads the stored schema state, null before the first sync', async () => {
     response = { data: { hash: 'h', build_id: 'b', built_at: '2026-12-01T10:00:00+00:00' }, error: null }
     await expect(createTextsDocumentsRepository().schemaState()).resolves.toEqual({ hash: 'h', buildId: 'b', builtAt: '2026-12-01T10:00:00+00:00' })

@@ -47,8 +47,11 @@ export function reservedSlugs(routes: readonly RouteLike[], pattern: string): st
     if (path?.startsWith(prefix)) {
       const rest = path.slice(prefix.length)
 
+      // In lower case: entry addresses are lower case (`cms_entry_slug_valid`)
+      // and the router matches paths without case, so `/blog/Archive` takes
+      // `archive`. The server compares the same way (`cms_entry_slug_reserved`).
       if (rest && !rest.includes('/') && !rest.includes('[')) {
-        slugs.add(rest)
+        slugs.add(rest.toLowerCase())
       }
     }
   }

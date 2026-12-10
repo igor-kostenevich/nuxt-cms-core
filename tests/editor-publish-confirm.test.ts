@@ -2,15 +2,42 @@ import { describe, expect, it, vi } from 'vitest'
 import { ref, shallowRef } from 'vue'
 import { createEditorSession } from '../app/editor/session'
 import { createEditorUi } from '../app/editor/ui'
+import type { CmsItemGaps, CmsItemLocale } from '../app/data/repositories/items.repository'
+import { itemPreview } from './fixtures/item-publication'
 
-// Publish asks first (014 UX): «Changes appear on the site at once», with
-// «Don't ask again». The question is the session's, so the toolbar and the
-// dialog of Content share it.
+// Publish asks every time (014 UX; 020-1: an item goes on the site in every
+// language, other people's drafts included, so there is no «Don't ask
+// again»). The question is the session's, so the toolbar and the dialog of
+// Content share it. What it says comes from the server's preview of
+// the item (020): what stays untranslated, what else goes with it, and
+// whether it may go at all.
 
-function setup(options: { ask?: boolean, issues?: unknown[], readOnly?: boolean, gaps?: () => Promise<{ total: number, items: string[] }> } = {}) {
+const gap = (locale: string, count = 1): CmsItemGaps => ({ locale, count, addresses: [] })
+const draftIn = (locale: string): CmsItemLocale => ({
+  locale, active: true, isDefault: false, draftUpdatedAt: '2026-12-06T10:00:00Z', draftBy: null, publishedAt: null, otherChanges: false,
+})
+
+function setup(options: {
+  issues?: unknown[]
+  readOnly?: boolean
+  /** Left untranslated after the publication (old gaps): a hint. */
+  missing?: CmsItemGaps[]
+  /** Added by the publication: it does not go. */
+  gaps?: CmsItemGaps[]
+  /** Languages of the item besides the original. */
+  locales?: CmsItemLocale[]
+  total?: number
+  /** The preview cannot be read. */
+  previewFails?: boolean
+} = {}) {
   const publish = vi.fn(async () => true)
   const save = vi.fn(async () => true)
+  const preview = itemPreview({ missing: options.missing ?? [], gaps: options.gaps ?? [], locales: options.locales ?? [] })
+  const previewPublish = vi.fn(async () => (options.previewFails ? null : preview))
   const engine = {
+    locale: ref('uk'),
+    previewPublish,
+    publishGaps: shallowRef<CmsItemGaps[]>([]),
     readOnly: ref(options.readOnly ?? false),
     issues: shallowRef(options.issues ?? []),
     endEdit: vi.fn(),
@@ -31,86 +58,58 @@ function setup(options: { ask?: boolean, issues?: unknown[], readOnly?: boolean,
     removeError: ref<unknown>(null),
   }
   const ui = createEditorUi()
-  const ask = options.ask === undefined ? undefined : ref(options.ask)
   const session = createEditorSession({
     engine: engine as never,
     view: { select: vi.fn() } as never,
     ui,
     t: key => key,
     navigate: vi.fn(),
-    askBeforePublish: ask,
-    translationGaps: options.gaps,
+    describeGaps: gaps => ({ total: options.total ?? 4, items: gaps.map(entry => `${entry.locale} (${entry.count})`) }),
+    languageName: code => code.toUpperCase(),
   })
 
-  return { session, ui, publish, ask, engine, save }
+  return { session, ui, publish, engine, save, previewPublish }
 }
 
 describe('publish confirmation', () => {
-  it('does not ask when the preference is not given or off', async () => {
-    for (const ask of [undefined, false]) {
-      const { session, ui, publish } = setup({ ask })
+  it('asks every time: no «Don\'t ask again», nothing remembered skips it (020-1)', async () => {
+    const { session, ui, publish } = setup()
 
-      await expect(session.publish()).resolves.toBe(true)
-      expect(ui.state.dialog).toBeNull()
-      expect(publish).toHaveBeenCalledTimes(1)
+    for (const round of [1, 2]) {
+      const result = session.publish()
+      await vi.waitFor(() => expect(ui.state.dialog).not.toBeNull())
+      ui.state.dialog!.resolve('confirm')
+      await expect(result).resolves.toBe(true)
+      expect(publish).toHaveBeenCalledTimes(round)
     }
   })
 
   it('asks first, and publishes only when confirmed', async () => {
-    const { session, ui, publish } = setup({ ask: true })
+    const { session, ui, publish } = setup()
     const result = session.publish()
 
     await vi.waitFor(() => expect(ui.state.dialog).not.toBeNull())
     expect(publish).not.toHaveBeenCalled()
-    expect(ui.state.dialog).toMatchObject({ title: 'cms.editor.publish.title', checkbox: 'cms.editor.publish.dontAsk', focusCancel: true })
+    expect(ui.state.dialog).toMatchObject({ title: 'cms.editor.publish.title', focusCancel: true })
 
     ui.state.dialog!.resolve('confirm')
     await expect(result).resolves.toBe(true)
     expect(publish).toHaveBeenCalledTimes(1)
   })
 
-  it('cancelling publishes nothing and keeps asking', async () => {
-    const { session, ui, publish, ask } = setup({ ask: true })
+  it('cancelling publishes nothing', async () => {
+    const { session, ui, publish } = setup()
     const result = session.publish()
 
     await vi.waitFor(() => expect(ui.state.dialog).not.toBeNull())
-    ui.state.dialog!.checked = true
     ui.state.dialog!.resolve('cancel')
 
     await expect(result).resolves.toBe(false)
     expect(publish).not.toHaveBeenCalled()
-    expect(ask?.value).toBe(true)
-  })
-
-  it('"Don\'t ask again" turns the question off after the publish it confirmed', async () => {
-    const { session, ui, publish, ask } = setup({ ask: true })
-    const first = session.publish()
-
-    await vi.waitFor(() => expect(ui.state.dialog).not.toBeNull())
-    ui.state.dialog!.checked = true
-    ui.state.dialog!.resolve('confirm')
-    await first
-
-    expect(ask?.value).toBe(false)
-
-    await session.publish()
-    expect(ui.state.dialog).toBeNull()
-    expect(publish).toHaveBeenCalledTimes(2)
-  })
-
-  it('confirming without the checkbox keeps asking', async () => {
-    const { session, ui, ask } = setup({ ask: true })
-    const result = session.publish()
-
-    await vi.waitFor(() => expect(ui.state.dialog).not.toBeNull())
-    ui.state.dialog!.resolve('confirm')
-    await result
-
-    expect(ask?.value).toBe(true)
   })
 
   it('goes to the first issue before asking', async () => {
-    const { session, ui, publish } = setup({ ask: true, issues: [{ fieldId: 'f', key: 'title', kind: 'required', label: 'Title' }] })
+    const { session, ui, publish } = setup({ issues: [{ fieldId: 'f', key: 'title', kind: 'required', label: 'Title' }] })
 
     await expect(session.publish()).resolves.toBe(false)
     expect(ui.state.dialog).toBeNull()
@@ -118,7 +117,7 @@ describe('publish confirmation', () => {
   })
 
   it('a page that became read-only while the question was open is not published', async () => {
-    const { session, ui, publish, engine } = setup({ ask: true })
+    const { session, ui, publish, engine } = setup()
     const result = session.publish()
 
     await vi.waitFor(() => expect(ui.state.dialog).not.toBeNull())
@@ -132,7 +131,7 @@ describe('publish confirmation', () => {
 
 describe('publish confirmation: translations', () => {
   it('names the languages that lack translated texts', async () => {
-    const { session, ui } = setup({ ask: true, gaps: async () => ({ total: 4, items: ['Ukrainian (3 fields)', 'German (1 field)'] }) })
+    const { session, ui } = setup({ missing: [gap('uk', 3), gap('de')] })
     const result = session.publish()
 
     await vi.waitFor(() => expect(ui.state.dialog).not.toBeNull())
@@ -142,7 +141,7 @@ describe('publish confirmation: translations', () => {
   })
 
   it('no notice when nothing is missing', async () => {
-    const { session, ui } = setup({ ask: true, gaps: async () => ({ total: 4, items: [] }) })
+    const { session, ui } = setup()
     const result = session.publish()
 
     await vi.waitFor(() => expect(ui.state.dialog).not.toBeNull())
@@ -152,8 +151,8 @@ describe('publish confirmation: translations', () => {
   })
 
   it('more than three languages are counted, not listed in the line, and listed on request', async () => {
-    const items = ['A (1 field)', 'B (1 field)', 'C (1 field)', 'D (2 fields)', 'E (1 field)']
-    const { session, ui } = setup({ ask: true, gaps: async () => ({ total: 10, items }) })
+    const items = ['a (1)', 'b (1)', 'c (1)', 'd (2)', 'e (1)']
+    const { session, ui } = setup({ total: 10, missing: [gap('a'), gap('b'), gap('c'), gap('d', 2), gap('e')] })
     const result = session.publish()
 
     await vi.waitFor(() => expect(ui.state.dialog).not.toBeNull())
@@ -164,7 +163,7 @@ describe('publish confirmation: translations', () => {
   })
 
   it('up to three languages are named in the line itself, with no folded list', async () => {
-    const { session, ui } = setup({ ask: true, gaps: async () => ({ total: 10, items: ['A (1 field)', 'B (1 field)', 'C (1 field)'] }) })
+    const { session, ui } = setup({ total: 10, missing: [gap('a'), gap('b'), gap('c')] })
     const result = session.publish()
 
     await vi.waitFor(() => expect(ui.state.dialog).not.toBeNull())
@@ -174,45 +173,38 @@ describe('publish confirmation: translations', () => {
     await result
   })
 
-  it('the toast after Publish only counts when there are many', async () => {
-    const { session } = setup({ ask: false, gaps: async () => ({ total: 10, items: ['A (1)', 'B (1)', 'C (1)', 'D (1)'] }) })
+  it('without the preview nothing is asked or published (it is the confirmation, not a hint)', async () => {
+    const { session, ui, publish } = setup({ previewFails: true })
 
-    await session.publish()
-    expect(session.publishedText.value).toBe('cms.editor.toasts.publishedUntranslatedMany')
+    await expect(session.publish()).resolves.toBe(false)
+    expect(ui.state.dialog).toBeNull()
+    expect(publish).not.toHaveBeenCalled()
   })
 
-  it('a failed check does not stop the question or the publish', async () => {
-    const { session, ui, publish } = setup({ ask: true, gaps: async () => { throw new Error('boom') } })
+  it('a publication that adds untranslated texts does not go, and says where (020-2)', async () => {
+    const { session, ui, publish } = setup({ gaps: [gap('uk', 2)] })
+
+    await expect(session.publish()).resolves.toBe(false)
+    expect(ui.state.dialog).toBeNull()
+    expect(publish).not.toHaveBeenCalled()
+    expect(ui.toasts.some(toast => toast.message === 'cms.editor.publish.newGaps' && toast.tone === 'error')).toBe(true)
+  })
+
+  it('the question names the other languages whose drafts go too (020-1)', async () => {
+    const { session, ui, publish } = setup({ locales: [draftIn('uk'), draftIn('de')] })
     const result = session.publish()
 
     await vi.waitFor(() => expect(ui.state.dialog).not.toBeNull())
-    expect(ui.state.dialog!.notice).toBeUndefined()
+    expect(ui.state.dialog!.body).toBe('cms.editor.publish.body cms.editor.publish.otherDrafts')
     ui.state.dialog!.resolve('confirm')
 
     await expect(result).resolves.toBe(true)
-    expect(publish).toHaveBeenCalledTimes(1)
+    expect(publish).toHaveBeenCalledWith(expect.objectContaining({ marker: 'marker-1' }))
   })
 
-  it('when the question is off, the untranslated languages are named in the toast after Publish', async () => {
-    const { session, ui } = setup({ ask: false, gaps: async () => ({ total: 4, items: ['Ukrainian (3 fields)'] }) })
-
-    await expect(session.publish()).resolves.toBe(true)
-    expect(ui.state.dialog).toBeNull()
-    expect(session.publishedText.value).toBe('cms.editor.toasts.publishedUntranslated')
-    expect(ui.toasts.some(toast => toast.message === 'cms.editor.toasts.publishedUntranslated')).toBe(true)
-  })
-
-  it('the plain toast when nothing is missing or the check fails', async () => {
-    for (const gaps of [async () => ({ total: 4, items: [] }), async () => { throw new Error('boom') }]) {
-      const { session } = setup({ ask: false, gaps })
-
-      await session.publish()
-      expect(session.publishedText.value).toBe('cms.editor.toasts.published')
-    }
-  })
 
   it('a publish that was asked about does not repeat the languages in its toast', async () => {
-    const { session, ui } = setup({ ask: true, gaps: async () => ({ total: 4, items: ['Ukrainian (3 fields)'] }) })
+    const { session, ui } = setup({ missing: [gap('uk', 3)] })
     const result = session.publish()
 
     await vi.waitFor(() => expect(ui.state.dialog).not.toBeNull())

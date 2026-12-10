@@ -2,8 +2,9 @@ import { cmsConfig } from '#cms/config'
 import { computed } from 'vue'
 import { useAsyncData, useRequestEvent } from '#imports'
 import { useCmsLanguages } from '../composables/useCmsLanguages'
-import { createLanguagesRepository } from '../data/repositories/languages.repository'
+import { createLanguagesRepository, READINESS_SLICE } from '../data/repositories/languages.repository'
 import type { CmsLanguage, CmsLanguageInput } from '../types/languages'
+import { scanReadiness, type ReadinessSummary } from './language-readiness'
 import { languageInput } from './languages'
 
 /**
@@ -86,6 +87,15 @@ export function useAdminLanguages() {
     }
   }
 
+  /**
+   * Readiness of a hidden language (020-5): every slice, one state of the
+   * site (see language-readiness.ts). Each slice warms the memo the
+   * activation reads; the activation checks again on the server.
+   */
+  function readiness(code: string, options: { signal?: AbortSignal, onProgress?: (done: number, total: number) => void } = {}): Promise<ReadinessSummary> {
+    return scanReadiness(after => repository.readinessSlice(code, after, READINESS_SLICE), { size: READINESS_SLICE, ...options })
+  }
+
   return {
     languages,
     active,
@@ -98,5 +108,6 @@ export function useAdminLanguages() {
     setActive,
     moveTo,
     remove,
+    readiness,
   }
 }

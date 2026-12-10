@@ -5,22 +5,16 @@ import type {
   CmsPageEditable,
   CmsPageLocaleState,
   CmsPageLockStatus,
-  CmsPageRevision,
 } from '../../types/pages'
 import { defaultCmsConfig } from '../../../src/config'
 import { applyTranslation } from '../../primitives/translation'
 import type { Database, Json } from '../database.types'
 import { CmsDataError } from '../errors'
-import { UUID_PATTERN } from '../ids'
 import { toMediaMap } from '../media-row'
 import type { CmsStorageAdapter } from '../storage/storage-adapter'
 import { createSupabaseStorage } from '../storage/supabase-storage'
 import { getSupabaseClient, toCmsDataError } from '../supabase'
 import { createUnloadRelease } from '../unload-release'
-
-const REVISIONS_TABLE = 'cms_page_revisions'
-/** The History panel lists this many latest publications. */
-const REVISIONS_LIMIT = 50
 
 /**
  * The session client is imported only when an editing method runs, so the
@@ -238,52 +232,6 @@ export function createPagesRepository(request?: H3Event, options: PagesRepositor
   }
 
   /**
-   * Publishes the saved draft: revision, published content and removal of the
-   * draft in one transaction. Only saved content is published. Returns the
-   * publication time; `not_found` when there is no draft.
-   */
-  async function publish(key: string, locale: string, lockToken: string): Promise<string> {
-    const { data, error } = await (await getAuthClient(request)).rpc('cms_page_publish', {
-      page_key: key,
-      page_locale: locale,
-      lock_token: lockToken,
-    })
-
-    if (error) {
-      throw toCmsDataError(error, `Failed to publish page "${key}"`)
-    }
-
-    return data
-  }
-
-  /**
-   * Copies a revision into the draft. An existing draft is replaced only with
-   * `replaceDraft`, otherwise the call fails with `conflict`. Returns like
-   * saveDraft: null when the restored content equals the published version.
-   */
-  async function restore(
-    key: string,
-    locale: string,
-    revisionId: string,
-    lockToken: string,
-    options: { replaceDraft?: boolean } = {},
-  ): Promise<string | null> {
-    const { data, error } = await (await getAuthClient(request)).rpc('cms_page_restore', {
-      page_key: key,
-      page_locale: locale,
-      revision_id: revisionId,
-      lock_token: lockToken,
-      replace_draft: options.replaceDraft ?? false,
-    })
-
-    if (error) {
-      throw toCmsDataError(error, `Failed to restore a revision of page "${key}"`)
-    }
-
-    return data ?? null
-  }
-
-  /**
    * Takes the Content Lock and returns this session's token. Fails with
    * `locked` while another user holds a fresh lock.
    */
@@ -321,52 +269,6 @@ export function createPagesRepository(request?: H3Event, options: PagesRepositor
     if (error) {
       throw toCmsDataError(error, `Failed to release the lock of page "${key}"`)
     }
-  }
-
-  /**
-   * Publications of a page in one locale, newest first. The content is not
-   * loaded: Restore copies it on the server.
-   */
-  async function listRevisions(key: string, locale: string): Promise<CmsPageRevision[]> {
-    const { data, error } = await (await getAuthClient(request))
-      .from(REVISIONS_TABLE)
-      .select('id, locale, created_at, document:cms_documents!inner(page:cms_pages!inner(key))')
-      .eq('document.page.key', key)
-      .eq('locale', locale)
-      .order('created_at', { ascending: false })
-      .limit(REVISIONS_LIMIT)
-
-    if (error) {
-      throw toCmsDataError(error, `Failed to load the revisions of page "${key}"`)
-    }
-
-    return data.map(row => ({ id: row.id, locale: row.locale, createdAt: row.created_at }))
-  }
-
-  /**
-   * One publication of a page in a locale, for a link from Activity to a
-   * version older than the History list. The page and the locale are part of
-   * the query, so a revision of another page or language is never returned;
-   * an id that is not a uuid makes no request. Null: deleted or not this page's.
-   */
-  async function getRevision(id: string, key: string, locale: string): Promise<CmsPageRevision | null> {
-    if (!UUID_PATTERN.test(id)) {
-      return null
-    }
-
-    const { data, error } = await (await getAuthClient(request))
-      .from(REVISIONS_TABLE)
-      .select('id, locale, created_at, document:cms_documents!inner(page:cms_pages!inner(key))')
-      .eq('id', id)
-      .eq('document.page.key', key)
-      .eq('locale', locale)
-      .maybeSingle()
-
-    if (error) {
-      throw toCmsDataError(error, `Failed to load a revision of page "${key}"`)
-    }
-
-    return data ? { id: data.id, locale: data.locale, createdAt: data.created_at } : null
   }
 
   /**
@@ -477,14 +379,10 @@ export function createPagesRepository(request?: H3Event, options: PagesRepositor
     getEditable,
     getLocaleStates,
     saveDraft,
-    publish,
-    restore,
     acquireLock,
     heartbeatLock,
     releaseLock,
     forceUnlock,
-    listRevisions,
-    getRevision,
     editPaths,
     listForAdmin,
     getLockStatus,

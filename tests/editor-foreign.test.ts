@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { itemPreview, itemPublished } from './fixtures/item-publication'
 import { createEditorEngine, type EditorRepository } from '../app/editor/engine'
 import type { FieldRegistration } from '../app/editor/kinds'
 import { createEditorView } from '../app/editor/view'
@@ -25,10 +26,11 @@ function repository(published: Record<string, unknown>, options: { base?: Record
     getLocaleStates: vi.fn(async () => []),
     registerFields: vi.fn(async () => undefined),
     saveDraft: vi.fn(async () => '2026-11-24T11:00:00Z'),
-    publish: vi.fn(async () => '2026-11-24T12:00:00Z'),
-    restore: vi.fn(async () => null),
-    listRevisions: vi.fn(async () => []),
-    getRevision: vi.fn(async () => null),
+    preview: vi.fn(async () => itemPreview()),
+    publish: vi.fn(async () => itemPublished()),
+    restore: vi.fn(async () => undefined),
+    listVersions: vi.fn(async () => ({ versions: [], total: 0 })),
+    versionOf: vi.fn(async () => null),
     acquireLock: vi.fn(async () => 'token'),
     heartbeatLock: vi.fn(async () => undefined),
     releaseLock: vi.fn(async () => undefined),

@@ -4,6 +4,7 @@ import { adminDate } from '../../../admin/dates'
 import { adminErrorKey } from '../../../admin/error-key'
 import { contentLabel, contentText, entryDialogTitle } from '../../../admin/content-label'
 import { useAdminEntries } from '../../../admin/useAdminEntries'
+import { rowAwaitsAdmin } from '../../../admin/publish-access'
 import { documentStatusTone, shownStatus } from '../../../admin/status-tone'
 import { useAdminI18n } from '../../../admin/useAdminI18n'
 import EntryDialog from '../../../editor/EntryDialog.vue'
@@ -390,6 +391,13 @@ function step(entry: CmsEntryListItem, by: -1 | 1) {
             >
               {{ t('cms.pages.type.archive') }}
             </AdminButton>
+            <!-- An editor does not publish (020-4): the row says that it waits for an owner or admin. -->
+            <span
+              v-else-if="rowAwaitsAdmin(canPublish, entry.status)"
+              class="entries__awaiting"
+              :title="t('cms.editor.awaitingAdmin.hint')"
+              data-test="awaiting-admin"
+            >{{ t('cms.editor.awaitingAdmin.short') }}</span>
           </div>
         </li>
       </ul>
@@ -602,6 +610,12 @@ function step(entry: CmsEntryListItem, by: -1 | 1) {
 
 /* The action is a column of the list: Publish / Take off the site / Put back
    stand in the same place in every row, as wide as the widest. */
+.entries__awaiting {
+  color: var(--cms-text-secondary);
+  font-size: var(--cms-type-helper-size);
+  white-space: nowrap;
+}
+
 .entries__actions {
   display: contents;
 }

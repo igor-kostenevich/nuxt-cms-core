@@ -1,8 +1,10 @@
+import type { CmsItemPreview } from '../../data/repositories/items.repository'
 import type { CmsTextsTarget, CmsTextValue } from '../../data/repositories/texts-documents.repository'
 import { isRichTextDoc } from '../../primitives/rich-text'
 import type { CmsRichTextValue } from '../../types/primitives'
 import { writeCsv } from './csv'
 import type { Leaf } from './file'
+import { itemCommonBlock, itemTargetKey, type ItemCommonBlock } from '../texts-status'
 
 /**
  * What Review knows of each row of a file (010c-4): the server's verdict
@@ -122,7 +124,118 @@ export function shortRichText(doc: CmsRichTextValue, max = 240): CmsRichTextValu
   return { type: 'doc', content }
 }
 
-export type ReportStatus = 'applied' | 'already_applied' | 'conflict' | 'skipped' | 'failed' | 'not_sent' | 'unconfirmed'
+// ── Import and save to the site (020-6) ──────────────────────────────
+
+/** What an import would do with an item: save it to the site, leave it in its draft, or nothing. */
+export type ItemPlanStatus = 'site' | 'draft' | 'unchanged'
+
+export type ItemPlanReason = 'no_preview' | ItemCommonBlock | 'new_gaps' | 'gaps_unknown'
+
+export interface ItemPlan {
+  target: CmsTextsTarget
+  /** The key of the item (`itemTargetKey`). */
+  key: string
+  status: ItemPlanStatus
+  reason: ItemPlanReason | null
+  /** Rows Apply writes for it. */
+  rows: ReviewRow[]
+  /** Languages other than the file's whose drafts would go to the site with it. */
+  otherLocales: string[]
+  /** Some of those drafts are other people's work. */
+  others: boolean
+}
+
+/**
+ * The plan of each item of a file (020-6), from the rows Review planned to
+ * write and the item's preview. "Site" only for an item the server would
+ * publish after the import: on the site (an entry published in its original
+ * and not taken off), not open in an editor, the schema current, no change
+ * other than texts in any language, and no new gap in an active language
+ * once the file's rows are written. Only new gaps count (old ones of the live
+ * site do not block); the file fills gaps of its own language only (a file is
+ * never in the original: the server refuses it); a list of gaps cut short
+ * (count > addresses) is never read as filled. Without previews (no rights,
+ * or they failed) nothing is "site". The server checks it all again.
+ */
+export function itemPlans(
+  reviewed: readonly ReviewRow[],
+  overwrite: boolean,
+  previews: ((target: CmsTextsTarget) => CmsItemPreview | undefined) | null,
+  locale: string,
+): ItemPlan[] {
+  const groups = new Map<string, { target: CmsTextsTarget, rows: ReviewRow[] }>()
+
+  for (const row of reviewed) {
+    if (row.status === 'file' || !row.leaf) {
+      continue
+    }
+
+    const key = itemTargetKey(row.target)
+    const group = groups.get(key) ?? { target: row.target, rows: [] }
+    group.rows.push(row)
+    groups.set(key, group)
+  }
+
+  return [...groups.entries()].map(([key, group]) => {
+    const rows = group.rows.filter(row => willWrite(row, overwrite))
+    const plan = (status: ItemPlanStatus, reason: ItemPlanReason | null, preview?: CmsItemPreview): ItemPlan => {
+      const drafted = (preview?.locales ?? []).filter(language => language.draftUpdatedAt)
+      return {
+        target: group.target,
+        key,
+        status,
+        reason,
+        rows,
+        otherLocales: drafted.filter(language => language.locale !== locale).map(language => language.locale),
+        others: drafted.some(language => !language.draftMine),
+      }
+    }
+
+    if (rows.length === 0) {
+      return plan('unchanged', null)
+    }
+
+    if (!previews) {
+      return plan('draft', 'no_preview')
+    }
+
+    const preview = previews(group.target)
+
+    if (!preview) {
+      return plan('draft', 'no_preview')
+    }
+
+    const block = itemCommonBlock(preview)
+
+    if (block) {
+      return plan('draft', block, preview)
+    }
+
+    const filled = new Set(rows.map(row => row.address))
+
+    for (const gap of preview.gaps) {
+      if (gap.count === 0) {
+        continue
+      }
+
+      if (gap.locale !== locale) {
+        return plan('draft', 'new_gaps', preview)
+      }
+
+      if (gap.count > gap.addresses.length) {
+        return plan('draft', 'gaps_unknown', preview)
+      }
+
+      if (gap.addresses.some(address => !filled.has(address))) {
+        return plan('draft', 'new_gaps', preview)
+      }
+    }
+
+    return plan('site', null, preview)
+  })
+}
+
+export type ReportStatus = 'applied' | 'published' | 'already_applied' | 'conflict' | 'skipped' | 'failed' | 'not_sent' | 'unconfirmed'
 
 export interface ReportRow {
   line: number

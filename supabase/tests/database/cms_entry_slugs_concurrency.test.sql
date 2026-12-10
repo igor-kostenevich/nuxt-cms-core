@@ -5,6 +5,10 @@
 -- own (`…0018xx`) and are removed at the start and at the end with their
 -- Activity events. Nothing else is touched.
 --
+-- Every publish goes through cms_item_publish (the per-language one is gone
+-- since 020-8): the entry as a whole, the other active languages translated
+-- (020-2) by a title without an address of their own.
+--
 -- Checked, each time with the first publish still uncommitted while the
 -- second runs:
 --   1. two originals with one address: one wins, the other is refused;
@@ -42,6 +46,7 @@ as $$
     delete from public.cms_entries where id::text like '00000000-0000-4000-8000-0000000018%';
     delete from public.cms_users where user_id in ('00000000-0000-4000-8000-0000000018a1', '00000000-0000-4000-8000-0000000018a2');
     delete from auth.users where id in ('00000000-0000-4000-8000-0000000018a1', '00000000-0000-4000-8000-0000000018a2');
+    delete from public.cms_schema where build_id = 'slug-cc-schema';
   $sql$);
 $$;
 
@@ -53,7 +58,21 @@ select set_config('cms_test.second', coalesce(
   (select l.code::text from public.cms_languages l where not l.is_default order by l.sort_order, l.code limit 1), ''
 ), true);
 
+-- An entry type the deployed schema declares (entries are judged by it, C-121);
+-- a database without a synced schema gets one for this run (removed at the end).
 select dblink_exec('cms_setup', $sql$
+  insert into public.cms_schema (id, spec, hash, build_id, built_at)
+    values (1, '{"types": {"conc-post": {"route": false, "fields": {"title": {"type": "text"}}}}, "texts": []}', repeat('c', 64), 'slug-cc-schema', now())
+    on conflict (id) do nothing;
+$sql$);
+
+select set_config('cms_test.type', (
+  select t.key from public.cms_schema s, jsonb_each(s.spec -> 'types') t
+    order by (t.value ->> 'route')::boolean nulls first, t.key limit 1
+), true);
+select set_config('cms_test.hash', (select s.hash from public.cms_schema s), true);
+
+select dblink_exec('cms_setup', format($sql$
   insert into auth.users (id, email) values
     ('00000000-0000-4000-8000-0000000018a1', 'admin-a-014-slug-conc@example.test'),
     ('00000000-0000-4000-8000-0000000018a2', 'admin-b-014-slug-conc@example.test');
@@ -61,11 +80,11 @@ select dblink_exec('cms_setup', $sql$
     ('00000000-0000-4000-8000-0000000018a1', 'admin', 'active'),
     ('00000000-0000-4000-8000-0000000018a2', 'admin', 'active');
   insert into public.cms_entries (id, type) values
-    ('00000000-0000-4000-8000-000000001801', 'conc-post'),
-    ('00000000-0000-4000-8000-000000001802', 'conc-post'),
-    ('00000000-0000-4000-8000-000000001803', 'conc-post'),
-    ('00000000-0000-4000-8000-000000001804', 'conc-post');
-$sql$);
+    ('00000000-0000-4000-8000-000000001801', %1$L),
+    ('00000000-0000-4000-8000-000000001802', %1$L),
+    ('00000000-0000-4000-8000-000000001803', %1$L),
+    ('00000000-0000-4000-8000-000000001804', %1$L);
+$sql$, current_setting('cms_test.type')));
 
 create function pg_temp.open_session(name text, user_id text)
 returns void
@@ -73,11 +92,43 @@ language plpgsql
 as $$
 begin
   perform dblink_connect(name, current_setting('cms_test.conn'));
+  -- A signed-in user, as a client calls the RPCs.
   perform dblink_exec(name, 'set role authenticated');
   perform dblink_exec(name, format(
     'set request.jwt.claims = %L',
     json_build_object('sub', user_id, 'role', 'authenticated')::text
   ));
+  -- Lock, save (the other active languages get a title if they have nothing)
+  -- and publish the entry: `status:reason` of cms_item_publish.
+  perform dblink_exec(name, format($sql$
+    create function pg_temp.pub(entry uuid, target_locale text, content jsonb) returns text language plpgsql as $f$
+    declare
+      entry_type text := %1$L;
+      target jsonb := jsonb_build_object('entry', entry, 'type', entry_type);
+      token uuid := public.cms_entry_lock_acquire(entry_type, entry);
+      other text;
+      result text;
+    begin
+      perform public.cms_entry_save_draft(entry_type, entry, target_locale, content, token);
+      for other in
+        select l.code::text from public.cms_languages l
+          where l.active and not l.is_default and l.code <> target_locale
+            and not exists (select 1 from public.cms_page_published p where p.page_id = entry and p.locale = l.code)
+            and not exists (select 1 from public.cms_page_draft d where d.page_id = entry and d.locale = l.code)
+      loop
+        perform public.cms_entry_save_draft(entry_type, entry, other, jsonb_build_object('title', content ->> 'title'), token);
+      end loop;
+      select r.status || ':' || coalesce(r.reason, '') into result
+        from public.cms_item_publish(
+          jsonb_build_array(jsonb_build_object(
+            'target', target,
+            'marker', (select p.preview ->> 'marker' from public.cms_item_preview(jsonb_build_array(target), %2$L) p),
+            'versionId', gen_random_uuid(), 'lockToken', token)),
+          %2$L, 'editor') r;
+      return result;
+    end;
+    $f$
+  $sql$, current_setting('cms_test.type'), current_setting('cms_test.hash')));
 end;
 $$;
 
@@ -86,14 +137,7 @@ create function pg_temp.publish_sql(entry text, locale text, content jsonb)
 returns text
 language sql
 as $$
-  select format(
-    $sql$
-      select public.cms_entry_publish('conc-post', %1$L, %2$L, t.token)::text
-        from (select public.cms_entry_lock_acquire('conc-post', %1$L) as token) t,
-             lateral (select public.cms_entry_save_draft('conc-post', %1$L, %2$L, %3$L, t.token)) s
-    $sql$,
-    entry, locale, content::text
-  )
+  select format('select pg_temp.pub(%L, %L, %L)', entry, locale, content::text)
 $$;
 
 select pg_temp.open_session('cms_a', '00000000-0000-4000-8000-0000000018a1');
@@ -113,8 +157,9 @@ begin
   perform pg_sleep(0.3);
   perform dblink_exec('cms_a', 'commit');
 
-  perform * from dblink_get_result('cms_b', false) as t (r text);
-  outcome := coalesce(nullif(dblink_error_message('cms_b'), 'OK'), 'ok');
+  -- B's `status:reason`, or its error.
+  select t.r into outcome from dblink_get_result('cms_b', false) as t (r text);
+  outcome := coalesce(nullif(dblink_error_message('cms_b'), 'OK'), outcome);
   perform * from dblink_get_result('cms_b', false) as t (r text);
   return outcome;
 end;
@@ -127,11 +172,11 @@ select set_config('cms_test.outcome', pg_temp.race(
   pg_temp.publish_sql('00000000-0000-4000-8000-000000001802', current_setting('cms_test.lang'), '{"title": "B", "slug": "same"}')
 ), true);
 
-select ok(current_setting('cms_test.outcome') like '%is taken%', 'the second original is refused: the address is taken');
+select is(current_setting('cms_test.outcome'), 'skipped:slug_conflict', 'the second original is refused: the address is taken');
 
 select is(
   (select n from dblink('cms_setup', $sql$
-     select count(*)::int from public.cms_entry_slugs where type = 'conc-post' and slug = 'same'
+     select count(*)::int from public.cms_entry_slugs where entry_id::text like '00000000-0000-4000-8000-0000000018%' and slug = 'same'
    $sql$) as t (n int)),
   1,
   'one entry holds the address'
@@ -164,7 +209,7 @@ select set_config('cms_test.outcome2', case when current_setting('cms_test.secon
   pg_temp.publish_sql('00000000-0000-4000-8000-000000001804', current_setting('cms_test.second'), '{"title": "D2", "slug": "cross"}')
 ) else '' end, true);
 
-select ok(current_setting('cms_test.outcome2') like '%is taken%', 'the translation is refused: the original took the address there')
+select is(current_setting('cms_test.outcome2'), 'skipped:slug_conflict', 'the translation is refused: the original took the address there')
   where current_setting('cms_test.second') <> '';
 
 select is(
@@ -183,11 +228,11 @@ select is(
          cross join public.cms_languages l
          left join public.cms_entry_slugs own on own.entry_id = e.id and own.locale = l.code
          left join public.cms_entry_slugs original on original.entry_id = e.id and original.locale = %L
-         where e.type = 'conc-post' and coalesce(own.slug, original.slug) is not null
+         where e.type = %L and coalesce(own.slug, original.slug) is not null
          group by l.code, 1
          having count(*) > 1
      ) d
-   $sql$, current_setting('cms_test.lang'))) as t (n int)),
+   $sql$, current_setting('cms_test.lang'), current_setting('cms_test.type'))) as t (n int)),
   0,
   'no address leads to two entries in any language'
 ) where current_setting('cms_test.second') <> '';

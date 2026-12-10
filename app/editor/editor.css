@@ -519,6 +519,16 @@
   color: var(--cms-text-secondary);
 }
 
+.cms-editor-ui .ed-dialog__lines {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  color: var(--cms-foreground);
+  font-size: var(--cms-type-body-small-size);
+  list-style: none;
+}
+
 .cms-editor-ui .ed-dialog__notice {
   margin: 0;
   padding: var(--cms-space-2) var(--cms-space-3);
@@ -545,10 +555,6 @@
   margin: var(--cms-space-1) 0 0;
   padding-inline-start: var(--cms-space-4);
   overflow-y: auto;
-}
-
-.cms-editor-ui .ed-dialog__remember {
-  margin-top: var(--cms-space-1);
 }
 
 .cms-editor-ui .ed-dialog__actions {
@@ -698,7 +704,10 @@
   grid-template-columns: 12px 1fr auto;
   align-items: center;
   gap: var(--cms-space-3);
+  /* A row keeps its height (languages, who, from where may wrap): the list scrolls, rows never overlap. */
+  flex: none;
   min-height: 48px;
+  padding-block: 6px;
   border-bottom: var(--cms-border-width) solid var(--cms-border-subtle);
 }
 
@@ -709,7 +718,8 @@
   background: var(--cms-neutral-400);
 }
 
-.cms-editor-ui .ed-revisions__item:first-child .ed-revisions__dot {
+/* What the site shows now (020-7: by the server, not by the place in the list). */
+.cms-editor-ui .ed-revisions__item--current .ed-revisions__dot {
   background: var(--cms-success);
 }
 
@@ -718,9 +728,23 @@
   border-bottom: var(--cms-border-width) solid var(--cms-border);
 }
 
-/* An older version is not live: no green dot of the first entry. */
-.cms-editor-ui .ed-revisions--older .ed-revisions__item:first-child .ed-revisions__dot {
-  background: var(--cms-neutral-400);
+/* Not on the site (an entry taken off): its last publication, neutral. */
+.cms-editor-ui .ed-badge.ed-badge--muted {
+  background: var(--cms-surface-secondary);
+  color: var(--cms-text-secondary);
+}
+
+/* The badge and Restore of a row: one column on the right, never a row of their own. */
+.cms-editor-ui .ed-revisions__side {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--cms-space-1);
+}
+
+.cms-editor-ui .ed-revisions__more {
+  align-self: flex-start;
+  margin-top: var(--cms-space-2);
 }
 
 .cms-editor-ui .ed-revisions__item--target {
@@ -729,6 +753,7 @@
 
 .cms-editor-ui .ed-revisions__note {
   display: block;
+  overflow-wrap: anywhere;
   color: var(--cms-text-secondary);
   font-size: var(--cms-type-helper-size);
   line-height: var(--cms-type-helper-line);

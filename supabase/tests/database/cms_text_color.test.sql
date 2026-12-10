@@ -64,11 +64,14 @@ create function pg_temp.import(value jsonb, previous jsonb) returns text languag
     jsonb_build_array(jsonb_build_object('i', 1, 'address', 'body', 'original', pg_temp.doc(pg_temp.color('#112233')),
       'value', value, 'previous', previous)))), true, null) -> 0 ->> 'status'
 $$;
+-- Publish and Restore of the page as a whole (cms_item_*, 020-1), with a fresh marker.
+create function pg_temp.marker() returns text language sql as $$
+  select p.preview ->> 'marker' from public.cms_item_preview('[{"page": "colorpage"}]', null) p
+$$;
 create function pg_temp.publish() returns text language sql as $$
-  select coalesce(r.reason, r.status) from public.cms_texts_publish('en', (
-    select jsonb_build_array(jsonb_build_object('target', '{"page": "colorpage"}'::jsonb, 'draftUpdatedAt', to_json(d.updated_at) #>> '{}'))
-      from public.cms_page_draft d join public.cms_pages p on p.id = d.page_id where p.key = 'colorpage' and d.locale = 'en'
-  ), null) r
+  select coalesce(r.reason, r.status) from public.cms_item_publish(
+    jsonb_build_array(jsonb_build_object('target', '{"page": "colorpage"}'::jsonb, 'marker', pg_temp.marker(), 'versionId', gen_random_uuid())),
+    null, 'texts') r
 $$;
 
 select is(pg_temp.import(pg_temp.doc(pg_temp.color('#FF5733'), '{"type": "bold"}'), null), 'applied', 'Import writes a coloured translation into the draft');
@@ -76,12 +79,12 @@ select is(pg_temp.publish(), 'published', 'and it publishes');
 select is(pg_temp.import(pg_temp.doc(pg_temp.color('#000000')), pg_temp.doc(pg_temp.color('#FF5733'), '{"type": "bold"}')), 'applied', 'another colour is another translation');
 select pg_temp.publish();
 
+select public.cms_item_restore('{"page": "colorpage"}', (
+    select r.id from public.cms_page_revisions r join public.cms_pages p on p.id = r.page_id
+      where p.key = 'colorpage' and r.locale = 'en'
+        and r.content -> 'body' = pg_temp.doc(pg_temp.color('#FF5733'), '{"type": "bold"}') limit 1
+  ), pg_temp.marker(), true, null, null);
 reset role;
-select public.cms_document_restore(p.id, 'en', (
-    select r.id from public.cms_page_revisions r where r.page_id = p.id and r.locale = 'en'
-      and r.content -> 'body' = pg_temp.doc(pg_temp.color('#FF5733'), '{"type": "bold"}') limit 1
-  ), true)
-  from public.cms_pages p where p.key = 'colorpage';
 select is(
   (select d.content -> 'body' from public.cms_page_draft d join public.cms_pages p on p.id = d.page_id where p.key = 'colorpage' and d.locale = 'en'),
   pg_temp.doc(pg_temp.color('#FF5733'), '{"type": "bold"}'), 'Restore brings the colour of that publication back'

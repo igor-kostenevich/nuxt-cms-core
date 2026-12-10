@@ -99,4 +99,9 @@ describe('content routes', () => {
     expect(findTypeRoutes(routes, '/blog/[slug]').map(route => route.name)).toEqual(['locale-blog-slug'])
     expect(reservedSlugs(routes, '/blog/[slug]')).toEqual(['archive'])
   })
+
+  it('reserves the address of a static neighbour in lower case, as entry addresses are (020)', () => {
+    const mixed = [{ path: '/blog/:slug()', name: 'blog-slug' }, { path: '/blog/Archive', name: 'blog-Archive' }, { path: '/blog/News', name: 'blog-News' }]
+    expect(reservedSlugs(mixed, '/blog/[slug]')).toEqual(['archive', 'news'])
+  })
 })

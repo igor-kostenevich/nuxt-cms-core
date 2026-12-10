@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, useTemplateRef } from 'vue'
 import { onClickOutside } from '@vueuse/core'
+import { awaitingAdmin } from '../admin/publish-access'
 import { useAdminI18n } from '../admin/useAdminI18n'
 import { useAdminToast } from '../admin/useAdminToast'
 import { isAdminPath } from '../auth/paths'
@@ -93,6 +94,16 @@ const status = computed<{ text: string, tone: StatusTone }>(() => {
 const announcement = computed(() => status.value.tone === 'error' || engine.saveStatus.value === 'saved'
   ? status.value.text
   : '')
+
+/**
+ * An editor's saved changes wait for an owner or admin (020-4): said where
+ * Publish would be, so the work does not seem lost when the button is not there.
+ */
+const awaiting = computed(() => !disabled.value && awaitingAdmin({
+  canPublish: canPublish.value,
+  hasUnpublished: engine.hasUnpublished.value,
+  dirty: engine.dirty.value,
+}))
 
 // Publish stays clickable with issues: a click goes to the first one.
 const publishDisabled = computed(() => disabled.value || !engine.hasUnpublished.value || engine.publishing.value)
@@ -491,6 +502,19 @@ async function discard() {
       >
         {{ t('cms.editor.toolbar.publish') }}
       </AdminButton>
+      <span
+        v-else-if="awaiting"
+        class="tb-awaiting"
+        tabindex="0"
+        data-test="awaiting-admin"
+      >
+        <Icon
+          name="lucide:clock"
+          aria-hidden="true"
+        />
+        <span class="tb-label">{{ t('cms.editor.awaitingAdmin.label') }}</span>
+        <span class="tb-awaiting__hint">{{ t('cms.editor.awaitingAdmin.hint') }}</span>
+      </span>
     </div>
   </header>
 </template>
@@ -657,6 +681,49 @@ async function discard() {
   color: var(--cms-text-secondary);
   font-size: var(--cms-type-body-size);
   white-space: nowrap;
+}
+
+.tb-awaiting {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--cms-space-1);
+  color: var(--cms-text-secondary);
+  font-size: var(--cms-type-body-small-size);
+  white-space: nowrap;
+}
+
+.tb-awaiting:focus-visible {
+  outline: 2px solid var(--cms-ring);
+  outline-offset: 2px;
+  border-radius: var(--cms-radius-sm);
+}
+
+/* Who publishes: read by assistive technology always, shown on hover and keyboard focus. */
+.tb-awaiting__hint {
+  position: absolute;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-end: 0;
+  z-index: 5;
+  width: max-content;
+  max-width: 18rem;
+  padding: 3px var(--cms-space-2);
+  border-radius: var(--cms-radius-sm);
+  background: var(--cms-neutral-900);
+  color: var(--cms-neutral-0);
+  font-size: var(--cms-type-helper-size);
+  line-height: var(--cms-type-helper-line);
+  white-space: normal;
+  pointer-events: none;
+  clip-path: inset(50%);
+  opacity: 0;
+}
+
+.tb-awaiting:hover .tb-awaiting__hint,
+.tb-awaiting:focus-visible .tb-awaiting__hint {
+  clip-path: none;
+  opacity: 1;
 }
 
 .tb-status__text {

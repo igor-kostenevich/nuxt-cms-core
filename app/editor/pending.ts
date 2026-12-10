@@ -116,12 +116,12 @@ export function createPendingDocumentRepository(options: PendingDocumentOptions)
         creating = null
       }
     },
-    publish: (key, locale, lockToken) => repository.publish(require(), locale, realToken(lockToken)),
-    restore: (key, locale, revisionId, lockToken, restoreOptions) =>
-      repository.restore(require(), locale, revisionId, realToken(lockToken), restoreOptions),
-    listRevisions: (key, locale) => (existing() ? repository.listRevisions(existing()!, locale) : Promise.resolve([])),
-    getRevision: (revision, key, locale) =>
-      existing() ? repository.getRevision(revision, existing()!, locale) : Promise.resolve(null),
+    // A first Save created the document before any of these runs (the Engine saves first).
+    preview: () => repository.preview(require()),
+    publish: (key, lockToken, confirm) => repository.publish(require(), realToken(lockToken), confirm),
+    restore: (key, revisionId, lockToken, confirm) => repository.restore(require(), revisionId, realToken(lockToken), confirm),
+    listVersions: (key, after) => (existing() ? repository.listVersions(existing()!, after) : Promise.resolve({ versions: [], total: 0 })),
+    versionOf: (key, revision) => (existing() ? repository.versionOf(existing()!, revision) : Promise.resolve(null)),
     async acquireLock() {
       const current = existing()
 

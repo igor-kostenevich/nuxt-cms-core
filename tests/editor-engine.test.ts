@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { itemPreview, itemPublished } from './fixtures/item-publication'
 import { CmsDataError } from '../app/data/errors'
 import { createEditorEngine, registryEntries, typePatterns, type EditorRepository } from '../app/editor/engine'
 import { canSetAt, getAt, setAt, stableStringify } from '../app/primitives/paths'
@@ -41,10 +42,11 @@ function fakeRepository(overrides: Partial<EditorRepository> & FakeSources = {})
     getLocaleStates: vi.fn(async () => []),
     registerFields: vi.fn(async () => undefined),
     saveDraft: vi.fn(async () => '2026-11-15T11:00:00Z'),
-    publish: vi.fn(async () => '2026-11-15T12:00:00Z'),
-    restore: vi.fn(async () => '2026-11-15T13:00:00Z'),
-    listRevisions: vi.fn(async () => []),
-    getRevision: vi.fn(async () => null),
+    preview: vi.fn(async () => itemPreview()),
+    publish: vi.fn(async () => itemPublished()),
+    restore: vi.fn(async () => undefined),
+    listVersions: vi.fn(async () => ({ versions: [], total: 0 })),
+    versionOf: vi.fn(async () => null),
     acquireLock: vi.fn(async () => 'token-1'),
     heartbeatLock: vi.fn(async () => undefined),
     releaseLock: vi.fn(async () => undefined),
@@ -141,11 +143,24 @@ describe('Editor Engine', () => {
     engine.set('hero.title', 'New')
     expect(engine.canUndo.value).toBe(true)
 
-    await expect(engine.publish()).resolves.toBe(true)
+    await expect(engine.publish((await engine.previewPublish())!)).resolves.toBe(true)
     expect(repository.saveDraft).toHaveBeenCalledOnce()
-    expect(repository.publish).toHaveBeenCalledWith('home', 'uk', 'token-1')
+    expect(repository.preview).toHaveBeenCalledWith('home')
+    expect(repository.publish).toHaveBeenCalledWith('home', 'token-1', { marker: 'marker-1', versionId: expect.any(String) })
     expect(engine.hasUnpublished.value).toBe(false)
     expect(engine.canUndo.value).toBe(false)
+  })
+
+  it('publishes only with the marker of the preview the person saw, never one read now (C-7)', async () => {
+    const { engine, repository } = await loadedEngine()
+
+    engine.set('hero.title', 'New')
+    const seen = (await engine.previewPublish())!
+    vi.mocked(repository.preview).mockClear()
+
+    await expect(engine.publish({ ...seen, marker: 'marker-seen' })).resolves.toBe(true)
+    expect(repository.preview).not.toHaveBeenCalled()
+    expect(repository.publish).toHaveBeenCalledWith('home', 'token-1', { marker: 'marker-seen', versionId: expect.any(String) })
   })
 
   it('does not publish while a required field is empty', async () => {
@@ -156,7 +171,7 @@ describe('Editor Engine', () => {
     engine.set('hero.title', '  ')
 
     expect(engine.issues.value).toEqual([{ fieldId: 'f1', key: 'hero.title', kind: 'required', label: undefined }])
-    await expect(engine.publish()).resolves.toBe(false)
+    await expect(engine.publish((await engine.previewPublish())!)).resolves.toBe(false)
     expect(repository.publish).not.toHaveBeenCalled()
   })
 

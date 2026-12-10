@@ -7,10 +7,10 @@ import { createEditorEngine, type EditorRepository } from './engine'
 import { createEditorView } from './view'
 import { createEditorUi, EDITOR_UI } from './ui'
 import { createEditorSession, EDITOR_SESSION } from './session'
-import { useConfirmPublish } from '../admin/useConfirmPublish'
 import { displayName } from '../admin/languages'
 import { useAdminI18n } from '../admin/useAdminI18n'
 import { useEditorLanguages } from './languages'
+import type { CmsItemGaps } from '../data/repositories/items.repository'
 
 const HEARTBEAT_MS = 30_000
 
@@ -78,28 +78,33 @@ export function useEditorHost(options: EditorHostOptions): EditorHostCore {
   })
   const view = createEditorView(engine)
   const ui = createEditorUi()
-  // Whether Publish asks first: a preference of this browser (Settings → Editing).
-  const { askBeforePublish } = useConfirmPublish()
   const { languages } = useEditorLanguages()
   const { locale: adminLocale } = useAdminI18n()
 
-  /** «Ukrainian (3 fields)» for each shown language that lacks translated texts, and how many languages the site shows (the original too). */
-  async function translationGaps() {
-    const shown = languages.value.filter(language => language.active && !language.isDefault).map(language => language.code)
+  function languageName(code: string): string {
+    return displayName(code, adminLocale.value) ?? languages.value.find(language => language.code === code)?.nativeName ?? code
+  }
+
+  /** «Ukrainian (3 fields)» for each language with untranslated texts (the server's gaps), and how many languages the site shows (the original too). */
+  function describeGaps(gaps: CmsItemGaps[]) {
     const plural = new Intl.PluralRules(adminLocale.value)
 
-    const gaps = await engine.translationGaps(shown)
-
     return {
-      total: shown.length + 1,
-      items: gaps.map((gap) => {
-        const name = displayName(gap.locale, adminLocale.value) ?? languages.value.find(language => language.code === gap.locale)?.nativeName ?? gap.locale
-        return `${name} (${options.t(`cms.editor.publish.fields.${plural.select(gap.missing)}`, { count: gap.missing })})`
-      }),
+      total: languages.value.filter(language => language.active).length,
+      items: gaps.map(gap => `${languageName(gap.locale)} (${options.t(`cms.editor.publish.fields.${plural.select(gap.count)}`, { count: gap.count })})`),
     }
   }
 
-  const session = createEditorSession({ engine, view, ui, t: options.t, navigate: options.navigate, exitTo: options.exitTo, askBeforePublish, translationGaps })
+  const session = createEditorSession({
+    engine,
+    view,
+    ui,
+    t: options.t,
+    navigate: options.navigate,
+    exitTo: options.exitTo,
+    describeGaps,
+    languageName,
+  })
   const core: EditorHostCore = { engine, view, ui, session }
 
   const context: CmsEditorContext = {

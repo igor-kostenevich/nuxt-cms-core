@@ -14,7 +14,7 @@ as $$
   select (public.cms_texts_set(jsonb_build_object('page', page_key), page_locale, entries, null, null) ->> 'updatedAt')::timestamptz
 $$;
 
-select plan(36);
+select plan(35);
 
 insert into auth.users (id, email)
 values
@@ -37,8 +37,7 @@ insert into public.cms_languages (code, name, native_name, active, is_default, s
 values ('uk', 'Ukrainian', 'Українська', true, true, 0), ('en', 'English', 'English', true, false, 1);
 
 select ok(
-  not has_function_privilege('authenticated', 'public.cms_page_promote_draft(uuid, text)', 'execute')
-    and not has_function_privilege('authenticated', 'public.cms_page_open_in_editor(uuid)', 'execute'),
+  not has_function_privilege('authenticated', 'public.cms_page_open_in_editor(uuid)', 'execute'),
   'clients cannot call the publishing helpers'
 );
 
@@ -262,29 +261,38 @@ set local role authenticated;
 
 -- Publishing chosen pages ---------------------------------------------------------
 
--- 010c-1: cms_language_publish is replaced by cms_texts_publish. The schema
--- row a write relies on, and the old result shape for the checks below.
+-- A page goes on the site whole through cms_item_publish (020-1; the
+-- per-language paths are gone since 020-8), confirmed by the marker of its
+-- preview. The schema row a write relies on.
 reset role;
 insert into public.cms_schema (id, spec, hash, build_id, built_at)
   values (1, '{"types": {}, "texts": []}', repeat('a', 64), 'pgtap', now())
   on conflict (id) do update set spec = excluded.spec, hash = excluded.hash;
 
-create function pg_temp.publish(page_locale text, pages jsonb)
-returns table (published integer, skipped integer, skipped_keys text[])
+create function pg_temp.item_marker(page_key text)
+returns text
 language sql
 as $f$
-  select count(*) filter (where r.status = 'published')::integer,
-         count(*) filter (where r.status = 'skipped')::integer,
-         coalesce(array_agg(r.target ->> 'page') filter (where r.status = 'skipped'), '{}')
-    from public.cms_texts_publish(
-      page_locale,
-      (select coalesce(jsonb_agg(jsonb_build_object('target', jsonb_build_object('page', p ->> 'key'), 'draftUpdatedAt', p -> 'draftUpdatedAt')), '[]')
-         from jsonb_array_elements(pages) p),
-      (select s.hash from public.cms_schema s)
+  select p.preview ->> 'marker'
+    from public.cms_item_preview(jsonb_build_array(jsonb_build_object('page', page_key)), repeat('a', 64)) p
+$f$;
+
+-- One page from a screen: `status:reason`. A marker of null asks for a fresh one.
+create function pg_temp.publish(page_key text, source text default 'texts', marker text default null, lock_token uuid default null)
+returns text
+language sql
+as $f$
+  select r.status || ':' || coalesce(r.reason, '')
+    from public.cms_item_publish(
+      jsonb_build_array(jsonb_strip_nulls(jsonb_build_object(
+        'target', jsonb_build_object('page', page_key), 'marker', coalesce(marker, pg_temp.item_marker(page_key)),
+        'versionId', gen_random_uuid(), 'lockToken', lock_token))),
+      repeat('a', 64), source
     ) r
 $f$;
 
-grant execute on function pg_temp.publish(text, jsonb) to authenticated;
+grant execute on function pg_temp.item_marker(text) to authenticated;
+grant execute on function pg_temp.publish(text, text, text, uuid) to authenticated;
 set local role authenticated;
 
 select ok(
@@ -304,36 +312,47 @@ insert into public.cms_page_draft (page_id, locale, content)
   select id, 'en', '{"hero.title": "Second"}' from public.cms_pages where key = 'texts-fixture-2';
 set local role authenticated;
 
--- Version markers as the API returns them (JSON text, with microseconds).
-create function pg_temp.marker(page_key text, page_locale text)
-returns text
-language sql
-as $$
-  select to_json(d.updated_at) #>> '{}'
-    from public.cms_page_draft d join public.cms_pages p on p.id = d.page_id
-    where p.key = page_key and d.locale = page_locale
-$$;
-
 select throws_ok(
-  format($$ select * from pg_temp.publish('en', '[{"key": "texts-fixture", "draftUpdatedAt": %s}]') $$,
-    to_json(pg_temp.marker('texts-fixture', 'en'))),
+  $$ select pg_temp.publish('texts-fixture') $$,
   '42501', null, 'an editor cannot publish'
 );
 
 select set_config('request.jwt.claims', '{"sub": "00000000-0000-4000-8000-000000002002", "role": "authenticated"}', true);
 
-select results_eq(
-  format($$ select published, skipped, skipped_keys from pg_temp.publish('en', '[{"key": "texts-fixture", "draftUpdatedAt": "2020-01-01T00:00:00+00:00"}]') $$),
-  $$ values (0, 1, array['texts-fixture']) $$,
-  'a draft that changed since the screen read it is skipped'
+select is(
+  pg_temp.publish('texts-fixture', 'texts', 'stale'),
+  'skipped:changed',
+  'a page that changed since the screen read it is skipped'
 );
 
-select results_eq(
-  format($$ select published, skipped from pg_temp.publish('en', '[{"key": "texts-fixture", "draftUpdatedAt": %s}]') $$,
-    to_json(pg_temp.marker('texts-fixture', 'en'))),
-  $$ values (1, 0) $$,
-  'the chosen page is published with the marker as the API returns it (microseconds kept)'
+-- The original changed structure too (the list stored as Edit Mode does):
+-- since 010c (C-119) the Texts screen does not publish it, nor (020-1) the
+-- page with it; Edit Mode does.
+select is(
+  pg_temp.publish('texts-fixture'),
+  'skipped:other_changes',
+  'a page whose original has other changes is not published from the Texts screen'
 );
+
+select set_config('cms_test.token2', public.cms_page_lock_acquire('texts-fixture-2')::text, true);
+
+select is(
+  pg_temp.publish('texts-fixture-2'),
+  'skipped:open_in_editor',
+  'a page open in Edit Mode is skipped'
+);
+
+select public.cms_page_lock_release('texts-fixture-2', current_setting('cms_test.token2')::uuid);
+
+select set_config('cms_test.token3', public.cms_page_lock_acquire('texts-fixture')::text, true);
+
+select is(
+  pg_temp.publish('texts-fixture', 'editor', null, current_setting('cms_test.token3')::uuid),
+  'published:',
+  'Edit Mode publishes the page: the original and its translation'
+);
+
+select public.cms_page_lock_release('texts-fixture', current_setting('cms_test.token3')::uuid);
 
 select results_eq(
   $$
@@ -356,35 +375,6 @@ select results_eq(
   $$ values ('{"hero.title": "Hello"}'::jsonb, true) $$,
   'published with a revision of the published translation'
 );
-
-select set_config('cms_test.token2', public.cms_page_lock_acquire('texts-fixture-2')::text, true);
-
-select results_eq(
-  format($$ select published, skipped from pg_temp.publish('en', '[{"key": "texts-fixture-2", "draftUpdatedAt": %s}]') $$,
-    to_json(pg_temp.marker('texts-fixture-2', 'en'))),
-  $$ values (0, 1) $$,
-  'a page open in Edit Mode is skipped'
-);
-
-select public.cms_page_lock_release('texts-fixture-2', current_setting('cms_test.token2')::uuid);
-
--- The original changed structure too (the list stored as Edit Mode does):
--- since 010c (C-119) the Texts screen does not publish it; Edit Mode does.
-select results_eq(
-  format($$ select r.status, r.reason from public.cms_texts_publish('uk', %L, (select s.hash from public.cms_schema s)) r $$,
-    jsonb_build_array(jsonb_build_object('target', jsonb_build_object('page', 'texts-fixture'), 'draftUpdatedAt', pg_temp.marker('texts-fixture', 'uk')))),
-  $$ values ('skipped', 'other_changes') $$,
-  'a draft of the original with other changes is not published from the Texts screen'
-);
-
-select set_config('cms_test.token3', public.cms_page_lock_acquire('texts-fixture')::text, true);
-
-select lives_ok(
-  $$ select public.cms_page_publish('texts-fixture', 'uk', current_setting('cms_test.token3')::uuid) $$,
-  'Edit Mode publishes the original'
-);
-
-select public.cms_page_lock_release('texts-fixture', current_setting('cms_test.token3')::uuid);
 
 reset role;
 set local role anon;

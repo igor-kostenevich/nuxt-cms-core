@@ -49,7 +49,6 @@ vi.mock('../app/data/supabase', async (original) => {
 })
 
 const ENTRY = '00000000-0000-4000-8000-000000000e01'
-const REVISION = '00000000-0000-4000-8000-000000000r01'.replace('r', 'a')
 
 function rpc(): [string, Record<string, unknown>] {
   const call = calls.find(item => item.method === 'rpc')
@@ -89,7 +88,7 @@ describe('EntriesRepository', () => {
 
   it('names a taken address and media in use (CMSSL, CMSMU)', async () => {
     response = { data: null, error: { code: 'CMSSL', message: 'taken', details: '', hint: '' } }
-    const taken = await createEntriesRepository().publish('post', ENTRY, 'en', 'token-1').catch((cause: unknown) => cause)
+    const taken = await createEntriesRepository().saveDraft('post', ENTRY, 'en', { slug: 'taken' }, 'token-1').catch((cause: unknown) => cause)
 
     expect(taken).toBeInstanceOf(CmsDataError)
     expect((taken as CmsDataError).code).toBe('slug_taken')
@@ -99,16 +98,23 @@ describe('EntriesRepository', () => {
     expect((used as CmsDataError).code).toBe('media_in_use')
   })
 
-  it('publishes without requiring an address unless asked', async () => {
-    response = { data: '2026-11-24T11:00:00Z', error: null }
-    const repository = createEntriesRepository()
+  it('Archive returns the marker its Undo confirms with (020)', async () => {
+    response = { data: 'marker-after', error: null }
+    await expect(createEntriesRepository().archive('post', ENTRY)).resolves.toBe('marker-after')
+  })
 
-    await repository.publish('vacancy', ENTRY, 'en', 'token-1')
-    expect(rpc()[1]).toMatchObject({ entry_type: 'vacancy', entry_id: ENTRY, require_slug: false })
+  it('puts an entry back on the site through the item path, with the marker, judged by the deployed schema (020-2)', async () => {
+    await createEntriesRepository().unarchive('post', ENTRY, 'marker-after', 'hash-1')
+    expect(rpc()).toEqual(['cms_item_unarchive', { target: { entry: ENTRY, type: 'post' }, marker: 'marker-after', schema_hash: 'hash-1' }])
+
+    response = { data: null, error: { code: 'CMSIG', message: 'incomplete', details: '{}', hint: '' } }
+    const refused = await createEntriesRepository().unarchive('post', ENTRY, 'm', 'hash-1').catch((cause: unknown) => cause)
+    expect((refused as CmsDataError).code).toBe('incomplete')
 
     calls.length = 0
-    await repository.publish('post', ENTRY, 'en', 'token-1', { requireSlug: true })
-    expect(rpc()[1]).toMatchObject({ require_slug: true })
+    response = { data: null, error: { code: 'CMSCH', message: 'changed', details: '', hint: '' } }
+    const stale = await createEntriesRepository().unarchive('post', ENTRY, 'old', 'hash-1').catch((cause: unknown) => cause)
+    expect((stale as CmsDataError).code).toBe('changed')
   })
 
   it('reads the editable state by type and id, with media', async () => {
@@ -227,20 +233,7 @@ describe('EntriesRepository', () => {
     const repository = createEntriesRepository()
 
     await expect(repository.status(['nope', ''])).resolves.toEqual([])
-    await expect(repository.getRevision('nope', ENTRY, 'en')).resolves.toBeNull()
-    await expect(repository.getRevision(REVISION, 'nope', 'en')).resolves.toBeNull()
     expect(calls).toEqual([])
-  })
-
-  it('reads revisions of the entry with named columns, newest first', async () => {
-    response = { data: [{ id: REVISION, locale: 'en', created_at: '2026-11-24T12:00:00Z' }], error: null }
-
-    await expect(createEntriesRepository().listRevisions(ENTRY, 'en')).resolves.toEqual([
-      { id: REVISION, locale: 'en', createdAt: '2026-11-24T12:00:00Z' },
-    ])
-    expect(calls.find(call => call.method === 'from')?.args).toEqual(['cms_page_revisions'])
-    expect(calls.find(call => call.method === 'select')?.args).toEqual(['id, locale, created_at'])
-    expect(calls.filter(call => call.method === 'eq').map(call => call.args)).toEqual([['page_id', ENTRY], ['locale', 'en']])
   })
 
   it('never selects every column (cms_entries hides created_by)', () => {

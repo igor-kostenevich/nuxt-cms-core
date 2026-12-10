@@ -341,18 +341,27 @@ export default defineNuxtModule({
     // The declarations the database checks text writes against (010c, C-121):
     // the server syncs them into cms_schema; the admin compares the hash and
     // the build with the stored ones. Written to disk for the Nitro route.
-    const schemaSpec = buildCmsSchemaSpec(cmsContent.types, cmsTexts)
+    // Read when the template is written, after the pages resolved: the
+    // reserved addresses of each type (020) come from the routes.
+    const schemaSpec = () => buildCmsSchemaSpec(
+      cmsContent.types,
+      cmsTexts,
+      Object.fromEntries(Object.entries(contentRoutes).map(([key, route]) => [key, route.reserved])),
+    )
     // When this build was made: a newer build wins the stored schema (C-121).
     const schemaBuiltAt = new Date().toISOString()
     const schemaTemplate = addTemplate({
       filename: 'cms/schema.mjs',
       write: true,
-      getContents: () => `export const cmsSchema = ${JSON.stringify({
-        spec: schemaSpec,
-        hash: createHash('sha256').update(canonicalJson(schemaSpec)).digest('hex'),
+      getContents: () => {
+        const spec = schemaSpec()
+        return `export const cmsSchema = ${JSON.stringify({
+        spec,
+        hash: createHash('sha256').update(canonicalJson(spec)).digest('hex'),
         buildId: String(nuxt.options.buildId || 'dev'),
         builtAt: schemaBuiltAt,
-      }, null, 2)}`,
+      }, null, 2)}`
+      },
     })
 
     addTypeTemplate({

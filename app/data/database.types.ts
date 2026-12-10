@@ -529,6 +529,8 @@ export type Database = {
           id: string
           locale: string
           page_id: string
+          version_id: string | null
+          version_marker: string | null
         }
         Insert: {
           content: Json
@@ -537,6 +539,8 @@ export type Database = {
           id?: string
           locale: string
           page_id: string
+          version_id?: string | null
+          version_marker?: string | null
         }
         Update: {
           content?: Json
@@ -545,6 +549,8 @@ export type Database = {
           id?: string
           locale?: string
           page_id?: string
+          version_id?: string | null
+          version_marker?: string | null
         }
         Relationships: [
           {
@@ -717,6 +723,7 @@ export type Database = {
       }
       cms_texts_counts: {
         Row: {
+          basis: string
           document: string
           locale: string
           memo_key: string
@@ -724,6 +731,7 @@ export type Database = {
           translated: number
         }
         Insert: {
+          basis?: string
           document: string
           locale: string
           memo_key: string
@@ -731,6 +739,7 @@ export type Database = {
           translated: number
         }
         Update: {
+          basis?: string
           document?: string
           locale?: string
           memo_key?: string
@@ -811,15 +820,6 @@ export type Database = {
         }[]
       }
       cms_document_public: { Args: { document_id: string }; Returns: boolean }
-      cms_document_restore: {
-        Args: {
-          replace_draft: boolean
-          revision: string
-          target: string
-          target_locale: string
-        }
-        Returns: string
-      }
       cms_entries_admin_list: {
         Args: {
           archived?: boolean
@@ -879,8 +879,8 @@ export type Database = {
         }[]
       }
       cms_entry_archive: {
-        Args: { entry_id: string; entry_type: string }
-        Returns: undefined
+        Args: { entry_id: string; entry_type: string; expected_marker?: string }
+        Returns: string
       }
       cms_entry_check_title: {
         Args: { content: Json; target_locale: string }
@@ -994,33 +994,12 @@ export type Database = {
         Args: { bootstrap_locale: string; entry_id: string }
         Returns: Json
       }
-      cms_entry_publish: {
-        Args: {
-          entry_id: string
-          entry_locale: string
-          entry_type: string
-          lock_token: string
-          require_slug?: boolean
-        }
-        Returns: string
-      }
       cms_entry_publish_slug: {
         Args: { target: string; target_locale: string }
         Returns: undefined
       }
       cms_entry_reorder: {
         Args: { entry_type: string; expected_version: string; ids: string[] }
-        Returns: string
-      }
-      cms_entry_restore: {
-        Args: {
-          entry_id: string
-          entry_locale: string
-          entry_type: string
-          lock_token: string
-          replace_draft?: boolean
-          revision_id: string
-        }
         Returns: string
       }
       cms_entry_save_draft: {
@@ -1059,17 +1038,23 @@ export type Database = {
         }[]
       }
       cms_entry_slug_of: { Args: { content: Json }; Returns: string }
+      cms_entry_slug_reserved: {
+        Args: { entry_type: string; slug: string }
+        Returns: boolean
+      }
       cms_entry_slug_valid: { Args: { slug: string }; Returns: boolean }
+      cms_entry_slugs_free: { Args: { target: string }; Returns: undefined }
       cms_entry_take_lock: { Args: { entry_id: string }; Returns: string }
       cms_entry_take_off: {
-        Args: { entry_id: string; entry_type: string; lock_token: string }
-        Returns: undefined
+        Args: {
+          entry_id: string
+          entry_type: string
+          expected_marker?: string
+          lock_token: string
+        }
+        Returns: string
       }
       cms_entry_title_of: { Args: { content: Json }; Returns: string }
-      cms_entry_unarchive: {
-        Args: { entry_id: string; entry_type: string }
-        Returns: undefined
-      }
       cms_fields_build_older: {
         Args: { build_id: string; built_at: string }
         Returns: boolean
@@ -1170,6 +1155,171 @@ export type Database = {
         }[]
       }
       cms_is_focal: { Args: { value: Json }; Returns: boolean }
+      cms_item_discard: {
+        Args: {
+          lock_token?: string
+          marker: string
+          schema_hash: string
+          source?: string
+          target: Json
+        }
+        Returns: Json
+      }
+      cms_item_drafts: {
+        Args: { page_limit?: number; page_offset?: number }
+        Returns: {
+          draft_updated_at: string
+          entry_type: string
+          kind: string
+          label: string
+          live: boolean
+          locales: string[]
+          target: Json
+          total_count: number
+        }[]
+      }
+      cms_item_gaps: {
+        Args: {
+          basis: string
+          doc_id: string
+          doc_kind: string
+          doc_type: string
+          spec: Json
+        }
+        Returns: {
+          address: string
+          locale: string
+        }[]
+      }
+      cms_item_gaps_json: { Args: { gaps: Json }; Returns: Json }
+      cms_item_hold: {
+        Args: { document: string; kind: string; lock_token: string }
+        Returns: undefined
+      }
+      cms_item_labels: {
+        Args: { targets: Json }
+        Returns: {
+          label: string
+          target: Json
+        }[]
+      }
+      cms_item_marker: { Args: { document: string }; Returns: string }
+      cms_item_new_gaps: {
+        Args: { doc_id: string; doc_kind: string; doc_type: string; spec: Json }
+        Returns: {
+          address: string
+          locale: string
+        }[]
+      }
+      cms_item_preview: {
+        Args: { schema_hash: string; targets: Json }
+        Returns: {
+          preview: Json
+          target: Json
+        }[]
+      }
+      cms_item_publish: {
+        Args: { items: Json; schema_hash: string; source?: string }
+        Returns: {
+          details: Json
+          reason: string
+          status: string
+          target: Json
+        }[]
+      }
+      cms_item_publish_one: {
+        Args: {
+          document: string
+          entry_type: string
+          kind: string
+          lock_token: string
+          marker: string
+          source: string
+          spec: Json
+          texts_only: boolean
+          version: string
+        }
+        Returns: Json
+      }
+      cms_item_reason: { Args: { state: string }; Returns: string }
+      cms_item_require_spec: {
+        Args: { entry_type: string; kind: string; spec: Json }
+        Returns: undefined
+      }
+      cms_item_restore: {
+        Args: {
+          lock_token?: string
+          marker: string
+          replace_drafts: boolean
+          revision: string
+          schema_hash: string
+          target: Json
+        }
+        Returns: Json
+      }
+      cms_item_unarchive: {
+        Args: { marker: string; schema_hash: string; target: Json }
+        Returns: Json
+      }
+      cms_item_version_of: {
+        Args: { of_revision: string; target: Json }
+        Returns: {
+          author: string
+          created_at: string
+          current: boolean
+          legacy: boolean
+          locales: string[]
+          revision: string
+          source: string
+          version_id: string
+        }[]
+      }
+      cms_item_version_rows: {
+        Args: { doc_kind: string; document: string }
+        Returns: {
+          author: string
+          created_at: string
+          current: boolean
+          legacy: boolean
+          locales: string[]
+          revision: string
+          version_id: string
+        }[]
+      }
+      cms_item_version_sources: {
+        Args: { document: string; version_ids: string[] }
+        Returns: {
+          source: string
+          version_id: string
+        }[]
+      }
+      cms_item_versions: {
+        Args: {
+          before_at?: string
+          before_revision?: string
+          page_limit?: number
+          target: Json
+        }
+        Returns: {
+          author: string
+          created_at: string
+          current: boolean
+          legacy: boolean
+          locales: string[]
+          revision: string
+          source: string
+          total_count: number
+          version_id: string
+        }[]
+      }
+      cms_item_write_locale: {
+        Args: {
+          document: string
+          publication_time: string
+          target_locale: string
+        }
+        Returns: boolean
+      }
       cms_language_add: {
         Args: {
           code: string
@@ -1180,6 +1330,40 @@ export type Database = {
         Returns: undefined
       }
       cms_language_delete: { Args: { code: string }; Returns: undefined }
+      cms_language_documents: {
+        Args: { spec: Json }
+        Returns: {
+          doc_id: string
+          doc_kind: string
+          doc_rank: number
+          doc_type: string
+        }[]
+      }
+      cms_language_readiness: {
+        Args: {
+          after_id?: string
+          after_rank?: number
+          code: string
+          page_limit?: number
+        }
+        Returns: {
+          doc_id: string
+          doc_rank: number
+          drafted: number
+          entry_type: string
+          kind: string
+          label: string
+          marker: string
+          target: Json
+          total: number
+          total_count: number
+          translated: number
+        }[]
+      }
+      cms_language_readiness_marker: {
+        Args: { spec_hash: string }
+        Returns: string
+      }
       cms_language_reorder: { Args: { codes: string[] }; Returns: undefined }
       cms_language_set_active: {
         Args: { active: boolean; code: string }
@@ -1333,24 +1517,6 @@ export type Database = {
         Args: { target_page: string }
         Returns: boolean
       }
-      cms_page_promote_draft: {
-        Args: { target_locale: string; target_page: string }
-        Returns: string
-      }
-      cms_page_publish: {
-        Args: { lock_token: string; page_key: string; page_locale: string }
-        Returns: string
-      }
-      cms_page_restore: {
-        Args: {
-          lock_token: string
-          page_key: string
-          page_locale: string
-          replace_draft?: boolean
-          revision_id: string
-        }
-        Returns: string
-      }
       cms_page_save_draft: {
         Args: {
           content: Json
@@ -1410,16 +1576,6 @@ export type Database = {
         Args: { group_id: string; next_content: Json; target_locale: string }
         Returns: undefined
       }
-      cms_text_group_restore: {
-        Args: {
-          group_key: string
-          replace_draft: boolean
-          revision: string
-          schema_hash: string
-          target_locale: string
-        }
-        Returns: string
-      }
       cms_texts_accepts: {
         Args: {
           address: string
@@ -1468,6 +1624,7 @@ export type Database = {
       }
       cms_texts_count: {
         Args: {
+          basis?: string
           doc_id: string
           doc_kind: string
           doc_type: string
@@ -1481,6 +1638,7 @@ export type Database = {
       }
       cms_texts_count_key: {
         Args: {
+          basis?: string
           doc_id: string
           doc_kind: string
           spec_hash: string
@@ -1490,6 +1648,7 @@ export type Database = {
       }
       cms_texts_counted: {
         Args: {
+          basis?: string
           doc_id: string
           doc_kind: string
           doc_type: string
@@ -1506,35 +1665,9 @@ export type Database = {
         Args: { a: Json; b: Json; prefix?: string }
         Returns: string[]
       }
-      cms_texts_discard: {
-        Args: { items: Json; schema_hash: string; target_locale: string }
-        Returns: {
-          reason: string
-          status: string
-          target: Json
-        }[]
-      }
       cms_texts_document: {
         Args: { schema_hash: string; target: Json; target_locale: string }
         Returns: Json
-      }
-      cms_texts_drafts: {
-        Args: {
-          page_limit?: number
-          page_offset?: number
-          schema_hash: string
-          target_locale: string
-        }
-        Returns: {
-          discard_reason: string
-          draft_updated_at: string
-          entry_type: string
-          kind: string
-          label: string
-          publish_reason: string
-          target: Json
-          total_count: number
-        }[]
       }
       cms_texts_entries: {
         Args: {
@@ -1579,6 +1712,15 @@ export type Database = {
         Returns: Json
       }
       cms_texts_has_text: { Args: { value: Json }; Returns: boolean }
+      cms_texts_import_agreed: {
+        Args: {
+          doc_items: Json
+          marker: string
+          overwrite: boolean
+          target_locale: string
+        }
+        Returns: string
+      }
       cms_texts_import_apply: {
         Args: {
           docs: Json
@@ -1592,20 +1734,30 @@ export type Database = {
         Args: { rows: Json; schema_hash: string; target_locale: string }
         Returns: Json
       }
+      cms_texts_import_doc: {
+        Args: {
+          doc_items: Json
+          doc_target: Json
+          original: string
+          overwrite: boolean
+          schema_hash: string
+          spec: Json
+          target_locale: string
+        }
+        Returns: Json
+      }
       cms_texts_import_kinds: {
         Args: { rows: Json; schema_hash: string; target_locale: string }
         Returns: Json
       }
-      cms_texts_items: {
-        Args: { items: Json }
-        Returns: {
-          document: string
-          entry_type: string
-          kind: string
-          marker: string
-          target: Json
-          target_key: string
-        }[]
+      cms_texts_import_publish: {
+        Args: {
+          docs: Json
+          overwrite: boolean
+          schema_hash: string
+          target_locale: string
+        }
+        Returns: Json
       }
       cms_texts_leaf: {
         Args: {
@@ -1669,26 +1821,6 @@ export type Database = {
           translated: number
         }[]
       }
-      cms_texts_publish: {
-        Args: { items: Json; schema_hash: string; target_locale: string }
-        Returns: {
-          reason: string
-          status: string
-          target: Json
-        }[]
-      }
-      cms_texts_refusal: {
-        Args: {
-          action: string
-          document: string
-          entry_type: string
-          kind: string
-          marker: string
-          spec: Json
-          target_locale: string
-        }
-        Returns: string
-      }
       cms_texts_resolve: {
         Args: { target: Json }
         Returns: Record<string, unknown>
@@ -1730,6 +1862,10 @@ export type Database = {
         }
         Returns: Json
       }
+      cms_texts_state: {
+        Args: { basis: string; document: string; target_locale: string }
+        Returns: Json
+      }
       cms_texts_stored_leaves: {
         Args: { doc: Json }
         Returns: {
@@ -1759,6 +1895,7 @@ export type Database = {
       }
       cms_texts_values: {
         Args: {
+          basis?: string
           doc_id: string
           doc_kind: string
           doc_type: string

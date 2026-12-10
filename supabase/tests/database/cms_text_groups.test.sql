@@ -8,7 +8,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(42);
+select plan(43);
 
 insert into auth.users (id, email) values
   ('00000000-0000-4000-8000-000000002401', 'editor-groups@example.test'),
@@ -32,7 +32,9 @@ select is(
 
 set local role service_role;
 select public.cms_schema_sync(
-  '{"types": {}, "texts": ["nav.contact", "nav.home", "nav.href", "footer.copyright", "forms.company.id", "forms.company.mediaId"]}',
+  '{"types": {}, "texts": ["nav.contact", "nav.home", "nav.href", "footer.copyright", "forms.company.id", "forms.company.mediaId"],
+    "textDefaults": {"nav.contact": "Contact us", "nav.home": "Home", "nav.href": "Link", "footer.copyright": "©",
+                     "forms.company.id": "Company", "forms.company.mediaId": "Logo"}}',
   repeat('a', 64), 'pgtap', now()
 );
 reset role;
@@ -49,20 +51,23 @@ returns jsonb
 language sql
 as $$ select public.cms_texts_set('{"texts": "nav"}', locale, entries, null, repeat('a', 64)) $$;
 
-create function pg_temp.publish(target_locale text)
+-- Publish and Restore of an item go through cms_item_* (020-1; the
+-- per-language functions are gone since 020-8), each with a fresh marker.
+create function pg_temp.marker(target jsonb, hash text default repeat('a', 64))
+returns text
+language sql
+as $$ select p.preview ->> 'marker' from public.cms_item_preview(jsonb_build_array(target), hash) p $$;
+
+-- The group as a whole, every language with a draft.
+create function pg_temp.publish()
 returns table (status text, reason text)
 language sql
 as $$
   select r.status, r.reason
-    from public.cms_texts_publish(
-      target_locale,
-      jsonb_build_array(jsonb_build_object(
-        'target', '{"texts": "nav"}'::jsonb,
-        'draftUpdatedAt', (select to_json(d.updated_at) #>> '{}' from public.cms_page_draft d
-                             join public.cms_text_groups g on g.id = d.page_id
-                            where g.key = 'nav' and d.locale = target_locale)
-      )),
-      repeat('a', 64)
+    from public.cms_item_publish(
+      jsonb_build_array(jsonb_build_object('target', '{"texts": "nav"}'::jsonb, 'marker', pg_temp.marker('{"texts": "nav"}'),
+                                           'versionId', gen_random_uuid())),
+      repeat('a', 64), 'texts'
     ) r
 $$;
 
@@ -117,7 +122,7 @@ set local role authenticated;
 select pg_temp.as_user('00000000-0000-4000-8000-000000002401');
 
 select throws_ok(
-  $$ select * from pg_temp.publish('en') $$,
+  $$ select * from pg_temp.publish() $$,
   '42501', null, 'an editor cannot publish'
 );
 
@@ -126,7 +131,7 @@ select throws_ok(
 select pg_temp.as_user('00000000-0000-4000-8000-000000002402');
 
 select results_eq(
-  $$ select * from pg_temp.publish('en') $$,
+  $$ select * from pg_temp.publish() $$,
   $$ values ('published'::text, null::text) $$,
   'an admin publishes the group'
 );
@@ -182,7 +187,7 @@ reset role;
 set local role authenticated;
 select pg_temp.as_user('00000000-0000-4000-8000-000000002402');
 
-select results_eq($$ select status from pg_temp.publish('en') $$, $$ values ('published'::text) $$, 'the reset is published');
+select results_eq($$ select status from pg_temp.publish() $$, $$ values ('published'::text) $$, 'the reset is published');
 
 reset role;
 set local role anon;
@@ -196,7 +201,7 @@ set local role authenticated;
 select pg_temp.as_user('00000000-0000-4000-8000-000000002401');
 select pg_temp.set('en', '{"nav.contact": "Book a consultation"}');
 select pg_temp.as_user('00000000-0000-4000-8000-000000002402');
-select pg_temp.publish('en');
+select pg_temp.publish();
 
 reset role;
 set local role anon;
@@ -217,7 +222,7 @@ select is(pg_temp.public_text('uk', 'nav.contact'), 'Book a consultation', 'the 
 reset role;
 set local role authenticated;
 select pg_temp.as_user('00000000-0000-4000-8000-000000002402');
-select pg_temp.publish('uk');
+select pg_temp.publish();
 
 reset role;
 set local role anon;
@@ -303,14 +308,27 @@ select is(pg_temp.working_text('en', 'nav.contact'), 'Book a consultation', 'and
 
 -- Restore --------------------------------------------------------------------------------
 
-select lives_ok(
+-- Restore puts a version back as a whole: a publish right since 020-1.
+select throws_ok(
   $$
-    select public.cms_text_group_restore('nav', 'en',
+    select public.cms_item_restore('{"texts": "nav"}',
       (select r.id from public.cms_page_revisions r join public.cms_text_groups g on g.id = r.page_id
         where g.key = 'nav' and r.locale = 'en' order by r.created_at limit 1),
-      true, repeat('a', 64))
+      pg_temp.marker('{"texts": "nav"}'), true, repeat('a', 64), null)
   $$,
-  'an editor restores a revision of the group into its draft'
+  '42501', null, 'an editor cannot restore'
+);
+
+select pg_temp.as_user('00000000-0000-4000-8000-000000002402');
+
+select lives_ok(
+  $$
+    select public.cms_item_restore('{"texts": "nav"}',
+      (select r.id from public.cms_page_revisions r join public.cms_text_groups g on g.id = r.page_id
+        where g.key = 'nav' and r.locale = 'en' order by r.created_at limit 1),
+      pg_temp.marker('{"texts": "nav"}'), true, repeat('a', 64), null)
+  $$,
+  'an admin restores a revision of the group into its draft'
 );
 
 reset role;
@@ -327,6 +345,8 @@ reset role;
 insert into public.cms_pages (key) values ('no-schema-page');
 insert into public.cms_page_fields (page_id, address, kind) select id, 'hero.title', 'text' from public.cms_pages where key = 'no-schema-page';
 insert into public.cms_page_draft (page_id, locale, content) select id, 'en', '{"hero": {"title": "Hi"}}' from public.cms_pages where key = 'no-schema-page';
+-- Translated too: an active language left untranslated stops a publish (020-2).
+insert into public.cms_page_draft (page_id, locale, content) select id, 'uk', '{"hero.title": "Привіт"}' from public.cms_pages where key = 'no-schema-page';
 insert into public.cms_page_draft (page_id, locale, content) select id, 'en', '{"nav.contact": "Draft"}' from public.cms_text_groups where key = 'nav'
   on conflict (page_id, locale) do update set content = excluded.content;
 set local role service_role;
@@ -338,12 +358,14 @@ select pg_temp.as_user('00000000-0000-4000-8000-000000002402');
 select results_eq(
   $$
     select r.target ->> coalesce(r.target ->> 'page', 'texts'), r.status, r.reason
-      from public.cms_texts_publish('en', jsonb_build_array(
-        jsonb_build_object('target', '{"page": "no-schema-page"}'::jsonb, 'draftUpdatedAt',
-          (select to_json(d.updated_at) #>> '{}' from public.cms_page_draft d join public.cms_pages p on p.id = d.page_id where p.key = 'no-schema-page' and d.locale = 'en')),
-        jsonb_build_object('target', '{"texts": "nav"}'::jsonb, 'draftUpdatedAt',
-          (select to_json(d.updated_at) #>> '{}' from public.cms_page_draft d join public.cms_text_groups g on g.id = d.page_id where g.key = 'nav' and d.locale = 'en'))
-      ), repeat('a', 64)) r
+      from public.cms_item_publish(jsonb_build_array(
+        jsonb_build_object('target', '{"page": "no-schema-page"}'::jsonb, 'marker', pg_temp.marker('{"page": "no-schema-page"}', null),
+                           'versionId', gen_random_uuid()),
+        jsonb_build_object('target', '{"texts": "nav"}'::jsonb, 'marker', pg_temp.marker('{"texts": "nav"}', null),
+                           'versionId', gen_random_uuid())
+      ), repeat('a', 64), 'texts') r
+      -- The order of the answer is not its contract (it follows the document ids).
+      order by 1 nulls first
   $$,
   $$ values (null::text, 'published'::text, null::text), ('nav', 'skipped', 'schema') $$,
   'with another schema hash pages still publish; site texts are refused with "schema"'

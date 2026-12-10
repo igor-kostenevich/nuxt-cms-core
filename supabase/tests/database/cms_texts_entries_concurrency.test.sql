@@ -29,9 +29,12 @@ select set_config(
 select dblink_connect('cms_setup', current_setting('cms_test.conn'));
 select set_config('cms_test.started', clock_timestamp()::text, true);
 
--- The schema row as it is, to put back at the end.
+-- The schema row as it is, to put back at the end. This test's own row left by
+-- an interrupted run is not the site's: it is not kept (the server's next sync
+-- writes the deployed schema again), so an interrupted run cannot make the
+-- fixture permanent.
 select set_config('cms_test.schema', coalesce(
-  (select r from dblink('cms_setup', $sql$ select (select row_to_json(s)::text from public.cms_schema s) $sql$) as t (r text)),
+  (select r from dblink('cms_setup', $sql$ select (select row_to_json(s)::text from public.cms_schema s where s.build_id <> 'pgtap-cc') $sql$) as t (r text)),
   ''
 ), true);
 
@@ -131,23 +134,23 @@ select * from dblink('cms_b', format(
 
 -- 3. Publish waits for a write and skips a draft that changed --------------------------------
 
+-- The marker the admin's screen read before the write.
 select set_config('cms_test.marker', (
-  select r from dblink('cms_setup', format(
-    $sql$ select to_json(d.updated_at) #>> '{}' from public.cms_page_draft d where d.page_id = '00000000-0000-4000-8000-00000000dd01' and d.locale = %L $sql$,
-    current_setting('cms_test.locale'))) as t (r text)
+  select r from dblink('cms_p', format(
+    $sql$ select p.preview ->> 'marker' from public.cms_item_preview(%L, %L) p $sql$,
+    '[{"entry": "00000000-0000-4000-8000-00000000dd01", "type": "ccvacancy"}]', repeat('c', 64))) as t (r text)
 ), true);
 
 select dblink_exec('cms_a', 'begin');
 select * from dblink('cms_a', pg_temp.set_texts('{"summary": "A3"}')) as t (r text);
 select dblink_send_query('cms_p', format(
-  'select r.status || %L || coalesce(r.reason, %L) from public.cms_texts_publish(%L, %L, %L) r',
+  'select r.status || %L || coalesce(r.reason, %L) from public.cms_item_publish(%L, %L, %L) r',
   ':', '',
-  current_setting('cms_test.locale'),
   json_build_array(json_build_object(
     'target', json_build_object('entry', '00000000-0000-4000-8000-00000000dd01', 'type', 'ccvacancy'),
-    'draftUpdatedAt', current_setting('cms_test.marker')
+    'marker', current_setting('cms_test.marker'), 'versionId', gen_random_uuid()
   ))::text,
-  repeat('c', 64)
+  repeat('c', 64), 'texts'
 ));
 
 select is(pg_temp.busy('cms_p'), 1, 'publishing waits for a write of the entry');

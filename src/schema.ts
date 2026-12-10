@@ -19,7 +19,13 @@ export interface CmsSchemaField {
 }
 
 export interface CmsSchemaSpec {
-  types: Record<string, { route: boolean, fields: Record<string, CmsSchemaField> | null }>
+  /**
+   * `reserved` (020): the addresses of static pages next to the route of a type
+   * (`/blog/archive` for `/blog/[slug]`), which no entry of the type may take.
+   * Only present when there are some, so the spec of a site without them stays
+   * the same.
+   */
+  types: Record<string, { route: boolean, fields: Record<string, CmsSchemaField> | null, reserved?: string[] }>
   /** Keys of site texts in the order of cms.texts.ts. */
   texts: string[]
   /**
@@ -30,10 +36,15 @@ export interface CmsSchemaSpec {
   textDefaults: Record<string, string>
 }
 
-export function buildCmsSchemaSpec(types: readonly CmsContentType[], texts: readonly CmsText[]): CmsSchemaSpec {
+export function buildCmsSchemaSpec(
+  types: readonly CmsContentType[],
+  texts: readonly CmsText[],
+  reserved: Readonly<Record<string, readonly string[]>> = {},
+): CmsSchemaSpec {
   return {
     types: Object.fromEntries(types.map(type => [type.key, {
       route: type.route !== null,
+      ...(type.route !== null && (reserved[type.key]?.length ?? 0) > 0 ? { reserved: [...reserved[type.key]!].sort() } : {}),
       fields: type.fields
         ? Object.fromEntries(Object.entries(type.fields).map(([key, field]) => {
             const entry: CmsSchemaField = { type: field.type }

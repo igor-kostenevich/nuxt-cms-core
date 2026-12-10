@@ -8,19 +8,17 @@ import { pageStatus } from '../app/admin/useAdminPages'
 
 vi.mock('#cms/config', () => ({ cmsConfig: { defaultLocale: 'en' } }))
 vi.mock('#cms/content', () => ({ cmsContent: { pages: [], types: [] } }))
-vi.mock('#cms/schema', () => ({ cmsSchema: { buildId: 'build-1', builtAt: '2026-12-02T00:00:00.000Z' } }))
+vi.mock('#cms/schema', () => ({ cmsSchema: { buildId: 'build-1', builtAt: '2026-12-02T00:00:00.000Z', hash: 'hash-1' } }))
 
 const discovery = { register: vi.fn(async () => undefined) }
 const pages = {
   getEditable: vi.fn(async (key: string) => ({ key })),
-  publish: vi.fn(async () => 'p'),
   acquireLock: vi.fn(async () => 'page-token'),
   prepareUnloadRelease: vi.fn(async () => undefined),
   releaseLockOnUnload: vi.fn(),
 }
 const entries = {
   getEditable: vi.fn(async (type: string, id: string) => ({ type, id })),
-  publish: vi.fn(async () => 'p'),
   acquireLock: vi.fn(async () => 'entry-token'),
   prepareUnloadRelease: vi.fn(async () => undefined),
   releaseLockOnUnload: vi.fn(),
@@ -29,6 +27,22 @@ const entries = {
 vi.mock('../app/data/repositories/pages.repository', () => ({ createPagesRepository: () => pages }))
 vi.mock('../app/data/repositories/entries.repository', () => ({ createEntriesRepository: () => entries }))
 vi.mock('../app/data/repositories/field-discovery.repository', () => ({ createFieldDiscoveryRepository: () => discovery }))
+// The schema of this build is current: the preview of an entry syncs nothing (editor-schema-sync.test.ts).
+vi.mock('../app/data/repositories/texts-documents.repository', () => ({
+  createTextsDocumentsRepository: () => ({
+    schemaState: async () => ({ hash: 'hash-1', buildId: 'build-1', builtAt: '2026-12-02T00:00:00.000Z' }),
+    syncSchema: async () => ({ status: 'same' }),
+  }),
+}))
+const items = {
+  preview: vi.fn(async (targets: unknown[]) => targets.map(target => ({ target, marker: 'm' }))),
+  publish: vi.fn(async (list: { target: unknown }[]) => ({ results: list.map(item => ({ target: item.target, status: 'published' })), interrupted: null })),
+  restore: vi.fn(async () => ({})),
+}
+vi.mock('../app/data/repositories/items.repository', async importOriginal => ({
+  ...await importOriginal<typeof import('../app/data/repositories/items.repository')>(),
+  createItemsRepository: () => items,
+}))
 
 const { createDocumentRepository } = await import('../app/editor/document-repository')
 const { createEditorEngine } = await import('../app/editor/engine')
@@ -79,11 +93,14 @@ describe('the repository of the edited document', () => {
 
     documents.edit({ kind: 'entry', type: 'post', requireSlug: true })
     await documents.repository.getEditable('e1', 'uk')
-    await documents.repository.publish('e1', 'uk', 't1')
+    await documents.repository.preview('e1')
+    await documents.repository.publish('e1', 't1', { marker: 'm', versionId: 'v' })
     await documents.repository.registerFields('e1', '/blog/x', [])
 
     expect(entries.getEditable).toHaveBeenCalledWith('post', 'e1', 'uk')
-    expect(entries.publish).toHaveBeenCalledWith('post', 'e1', 'uk', 't1', { requireSlug: true })
+    // The item, in every language, by the deployed schema (020-1); the server knows the route.
+    expect(items.preview).toHaveBeenCalledWith([{ entry: 'e1', type: 'post' }], 'hash-1')
+    expect(items.publish).toHaveBeenCalledWith([{ target: { entry: 'e1', type: 'post' }, marker: 'm', versionId: 'v', lockToken: 't1' }], 'hash-1', 'editor')
     // An entry records the patterns of its type (010c-2), not a page registry.
     expect(discovery.register).toHaveBeenLastCalledWith({ type: 'post' }, null, { id: 'build-1', builtAt: '2026-12-02T00:00:00.000Z' }, [])
   })

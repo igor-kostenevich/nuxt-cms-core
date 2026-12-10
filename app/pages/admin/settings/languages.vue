@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import { onClickOutside } from '@vueuse/core'
+import { cmsContent } from '#cms/content'
+import { contentLabel } from '../../../admin/content-label'
 import { adminErrorKey } from '../../../admin/error-key'
+import { ReadinessChangedError, type ReadinessSummary } from '../../../admin/language-readiness'
+import { formatCount, humanize } from '../../../admin/texts-rows'
 import { displayName, languageInput } from '../../../admin/languages'
 import { useAdminI18n } from '../../../admin/useAdminI18n'
 import { useAdminLanguages } from '../../../admin/useAdminLanguages'
 import { useAdminToast } from '../../../admin/useAdminToast'
 import { CmsDataError } from '../../../data/errors'
+import type { CmsReadinessDocument } from '../../../data/repositories/languages.repository'
 import type { CmsLanguage } from '../../../types/languages'
 
 definePageMeta({
@@ -33,6 +38,7 @@ const {
   setActive,
   moveTo,
   remove,
+  readiness: readReadiness,
 } = useAdminLanguages()
 
 await ready
@@ -49,9 +55,9 @@ const busy = ref<string | null>(null)
  * `conflict` means something specific per action (a language that exists, a
  * page open in Edit Mode), so the caller names it.
  */
-async function run(key: string, action: () => Promise<unknown>, success: string, conflict?: string) {
+async function run(key: string, action: () => Promise<unknown>, success: string, conflict?: string): Promise<unknown> {
   if (busy.value !== null) {
-    return
+    return null
   }
 
   busy.value = key
@@ -59,11 +65,13 @@ async function run(key: string, action: () => Promise<unknown>, success: string,
   try {
     await action()
     toasts.toast(success, { tone: 'success' })
+    return null
   } catch (cause) {
     const message = conflict && cause instanceof CmsDataError && cause.code === 'conflict'
       ? conflict
       : t(adminErrorKey(cause))
     toasts.toast(message, { tone: 'error' })
+    return cause
   } finally {
     busy.value = null
   }
@@ -117,12 +125,166 @@ async function toggle(language: CmsLanguage, next: boolean) {
   }
 
   pendingActive[language.code] = next
-  await run(
+
+  // A hidden language goes live complete (020-5): checked again first (the
+  // memo is warm, so it is quick); the server checks once more under its locks.
+  if (next && !language.isDefault) {
+    busy.value = `active:${language.code}`
+    const summary = await checkReadiness(language.code)
+    busy.value = null
+
+    if (!summary?.ready) {
+      Reflect.deleteProperty(pendingActive, language.code)
+      toasts.toast(t('cms.settings.languages.readiness.notReadyToast', { name: language.nativeName }), { tone: 'error' })
+      return
+    }
+  }
+
+  const failure = await run(
     `active:${language.code}`,
     () => setActive(language.code, next),
     t(next ? 'cms.settings.languages.enabled' : 'cms.settings.languages.disabled', { name: language.nativeName }),
   )
   Reflect.deleteProperty(pendingActive, language.code)
+
+  // Refused as incomplete: something changed between the check and the
+  // activation. The row shows the new state.
+  if (next && failure instanceof CmsDataError && failure.code === 'incomplete') {
+    void checkReadiness(language.code)
+  }
+}
+
+// ── Readiness of hidden languages (020-5) ─────────────────────────────
+
+// A hidden language is one being translated. Whether the site could show it
+// is what is *published* in it (drafts do not go live with it): checked
+// automatically, a language after another, a slice of documents per request.
+// Owner and admin see it; only the owner activates.
+type Readiness =
+  | { status: 'checking', done: number, total: number }
+  | { status: 'done', summary: ReadinessSummary }
+  | { status: 'error', changed: boolean }
+
+const canSeeReadiness = computed(() => can('languages.manage') || can('pages.publish'))
+const readinessOf = reactive<Record<string, Readiness>>({})
+/** How many documents of the list are shown, per language ("Show more" adds a step). */
+const listed = reactive<Record<string, number>>({})
+const LIST_STEP = 50
+let stopChecks: AbortController | null = null
+
+async function checkReadiness(code: string): Promise<ReadinessSummary | null> {
+  stopChecks ??= new AbortController()
+  readinessOf[code] = { status: 'checking', done: 0, total: 0 }
+
+  try {
+    const summary = await readReadiness(code, {
+      signal: stopChecks.signal,
+      onProgress: (done, total) => {
+        readinessOf[code] = { status: 'checking', done, total }
+      },
+    })
+    readinessOf[code] = { status: 'done', summary }
+    listed[code] = LIST_STEP
+    return summary
+  } catch (cause) {
+    if (!(cause instanceof DOMException && cause.name === 'AbortError')) {
+      readinessOf[code] = { status: 'error', changed: cause instanceof ReadinessChangedError }
+    }
+
+    return null
+  }
+}
+
+const hiddenCodes = computed(() => languages.value.filter(language => !language.isDefault && !language.active).map(language => language.code))
+
+/** Every hidden language not checked yet, one after another. */
+async function checkHidden() {
+  for (const code of hiddenCodes.value) {
+    if (!readinessOf[code]) {
+      await checkReadiness(code)
+    }
+  }
+}
+
+onMounted(() => {
+  if (canSeeReadiness.value && !bootstrapping.value) {
+    void checkHidden()
+  }
+})
+
+// A language just added (hidden) or hidden again: checked too.
+watch(hiddenCodes, () => {
+  if (canSeeReadiness.value) {
+    void checkHidden()
+  }
+})
+
+onBeforeUnmount(() => stopChecks?.abort())
+
+function checkingOf(code: string) {
+  const state = readinessOf[code]
+  return state?.status === 'checking' ? state : null
+}
+
+function failureOf(code: string) {
+  const state = readinessOf[code]
+  return state?.status === 'error' ? state : null
+}
+
+function summaryOf(code: string) {
+  const state = readinessOf[code]
+  return state?.status === 'done' ? state.summary : null
+}
+
+/** Translated on the site, of all that needs a translation, in percent (nothing to translate: complete). */
+function share(summary: ReadinessSummary) {
+  return summary.total === 0 ? 100 : Math.floor((summary.translated / summary.total) * 1000) / 10
+}
+
+function readyFor(language: CmsLanguage) {
+  const state = readinessOf[language.code]
+  return state?.status === 'done' && state.summary.ready
+}
+
+function switchTitle(language: CmsLanguage) {
+  if (language.isDefault) {
+    return t('cms.settings.languages.defaultCannotDisable')
+  }
+
+  if (isActive(language)) {
+    return t('cms.settings.languages.disableTooltip')
+  }
+
+  return readyFor(language) ? t('cms.settings.languages.enableTooltip') : t('cms.settings.languages.readiness.switchBlocked')
+}
+
+const pageLabels = computed(() => new Map(cmsContent.pages.map(page => [page.key, contentLabel(page.label, adminLocale.value) || page.key])))
+const typeLabels = computed(() => new Map(cmsContent.types.map(type => [type.key, contentLabel(type.label, adminLocale.value) || type.key])))
+
+function documentName(document: CmsReadinessDocument) {
+  if ('page' in document.target) {
+    return pageLabels.value.get(document.target.page) ?? document.target.page
+  }
+
+  if ('texts' in document.target) {
+    return humanize(document.target.texts)
+  }
+
+  return document.label || t('cms.texts.untitled')
+}
+
+function documentKind(document: CmsReadinessDocument) {
+  return document.kind === 'page'
+    ? t('cms.texts.kindPage')
+    : document.kind === 'texts' ? t('cms.texts.siteTexts') : typeLabels.value.get(document.entryType ?? '') ?? document.entryType ?? ''
+}
+
+/** The document in Texts, in this language: its missing texts are translated (or saved to the site) there. */
+function textsLink(document: CmsReadinessDocument, code: string) {
+  const doc = 'page' in document.target
+    ? `page:${document.target.page}`
+    : 'texts' in document.target ? `texts:${document.target.texts}` : `entry:${document.target.type}:${document.target.entry}`
+  return `/admin/texts?${new URLSearchParams({ doc, locale: code })}`
 }
 
 function move(language: CmsLanguage, index: number) {
@@ -359,6 +521,12 @@ async function confirmDelete() {
               />
               {{ t('cms.settings.languages.defaultBadge') }}
             </span>
+            <!-- A hidden language: being translated, or ready to activate (a view of the readiness, not a stored state). -->
+            <span
+              v-else-if="!isActive(language) && readyFor(language)"
+              class="lang-row__badge lang-row__badge--ready"
+              :title="t('cms.settings.languages.readiness.badgeReadyTooltip')"
+            >{{ t('cms.settings.languages.readiness.badgeReady') }}</span>
             <span
               v-else-if="!isActive(language)"
               class="lang-row__badge"
@@ -367,14 +535,12 @@ async function confirmDelete() {
 
             <span
               class="lang-row__switch"
-              :title="language.isDefault
-                ? t('cms.settings.languages.defaultCannotDisable')
-                : t(isActive(language) ? 'cms.settings.languages.disableTooltip' : 'cms.settings.languages.enableTooltip')"
+              :title="switchTitle(language)"
             >
               <AdminSwitch
                 :model-value="isActive(language)"
                 :label="t('cms.settings.languages.activeFor', { name: language.nativeName })"
-                :disabled="locked || language.isDefault"
+                :disabled="locked || language.isDefault || (!isActive(language) && !readyFor(language))"
                 @update:model-value="toggle(language, $event)"
               />
             </span>
@@ -385,6 +551,148 @@ async function confirmDelete() {
               :disabled="locked"
               @select="onMenu(language, index, $event)"
             />
+
+            <!-- Readiness of a hidden language (020-5): on what is published. -->
+            <div
+              v-if="canSeeReadiness && !language.isDefault && !language.active && readinessOf[language.code]"
+              class="lang-ready"
+            >
+              <p
+                v-if="checkingOf(language.code)"
+                class="lang-ready__line"
+                role="status"
+              >
+                <Icon
+                  name="lucide:loader"
+                  class="lang-ready__spin"
+                  aria-hidden="true"
+                />
+                {{ checkingOf(language.code)!.total > 0
+                  ? t('cms.settings.languages.readiness.checking', { done: formatCount(checkingOf(language.code)!.done), total: formatCount(checkingOf(language.code)!.total) })
+                  : t('cms.settings.languages.readiness.checkingStart') }}
+              </p>
+              <p
+                v-else-if="failureOf(language.code)"
+                class="lang-ready__line lang-ready__line--error"
+                role="alert"
+              >
+                {{ t(failureOf(language.code)!.changed ? 'cms.settings.languages.readiness.changing' : 'cms.settings.languages.readiness.failed') }}
+                <button
+                  type="button"
+                  class="lang-ready__link"
+                  @click="checkReadiness(language.code)"
+                >
+                  {{ t('cms.settings.languages.readiness.retry') }}
+                </button>
+              </p>
+              <template v-else-if="summaryOf(language.code)">
+                <p
+                  class="lang-ready__line"
+                  :class="summaryOf(language.code)!.ready ? 'lang-ready__line--ready' : 'lang-ready__line--missing'"
+                  role="status"
+                >
+                  <Icon
+                    :name="summaryOf(language.code)!.ready ? 'lucide:circle-check' : 'lucide:circle-dot'"
+                    aria-hidden="true"
+                  />
+                  <strong class="lang-ready__state">{{ t(summaryOf(language.code)!.ready ? 'cms.settings.languages.readiness.statusReady' : 'cms.settings.languages.readiness.statusNotReady') }}</strong>
+                  <button
+                    type="button"
+                    class="lang-ready__link"
+                    @click="checkReadiness(language.code)"
+                  >
+                    {{ t('cms.settings.languages.readiness.recheck') }}
+                  </button>
+                </p>
+                <div class="lang-ready__progress">
+                  <span class="lang-ready__label">{{ t('cms.settings.languages.readiness.published', {
+                    translated: formatCount(summaryOf(language.code)!.translated),
+                    total: formatCount(summaryOf(language.code)!.total),
+                  }) }}</span>
+                  <span
+                    class="lang-ready__bar"
+                    role="progressbar"
+                    :aria-label="t('cms.settings.languages.readiness.publishedBar')"
+                    aria-valuemin="0"
+                    :aria-valuemax="summaryOf(language.code)!.total"
+                    :aria-valuenow="summaryOf(language.code)!.translated"
+                  >
+                    <span
+                      class="lang-ready__fill"
+                      :style="{ width: `${share(summaryOf(language.code)!)}%` }"
+                    />
+                  </span>
+                </div>
+                <dl
+                  v-if="!summaryOf(language.code)!.ready"
+                  class="lang-ready__stats"
+                >
+                  <div>
+                    <dt>{{ t('cms.settings.languages.readiness.statPublished') }}</dt>
+                    <dd>{{ formatCount(summaryOf(language.code)!.translated) }}</dd>
+                  </div>
+                  <div>
+                    <dt>{{ t('cms.settings.languages.readiness.statDrafted') }}</dt>
+                    <dd>{{ formatCount(summaryOf(language.code)!.drafted) }}</dd>
+                  </div>
+                  <div>
+                    <dt>{{ t('cms.settings.languages.readiness.statMissing') }}</dt>
+                    <dd>{{ formatCount(summaryOf(language.code)!.missing - summaryOf(language.code)!.drafted) }}</dd>
+                  </div>
+                </dl>
+                <p class="lang-ready__note">
+                  {{ t('cms.settings.languages.readiness.visibility') }}
+                </p>
+                <details
+                  v-if="!summaryOf(language.code)!.ready"
+                  class="lang-ready__list"
+                >
+                  <summary>
+                    {{ t('cms.settings.languages.readiness.documents', { count: formatCount(summaryOf(language.code)!.incomplete.length) }) }}
+                    <Icon
+                      name="lucide:chevron-down"
+                      class="cms-disclosure"
+                      aria-hidden="true"
+                    />
+                  </summary>
+                  <ul class="lang-ready__rows">
+                    <li
+                      v-for="document in summaryOf(language.code)!.incomplete.slice(0, listed[language.code] ?? LIST_STEP)"
+                      :key="document.id"
+                      class="lang-ready__row"
+                    >
+                      <span
+                        class="lang-ready__name"
+                        :title="documentName(document)"
+                      >{{ documentName(document) }}</span>
+                      <span class="lang-ready__muted">
+                        {{ documentKind(document) }} · {{ t('cms.settings.languages.readiness.rowMissing', { count: formatCount(document.total - document.translated) }) }}<template v-if="document.drafted > 0">
+                          · {{ t('cms.settings.languages.readiness.rowDrafted', { count: formatCount(document.drafted) }) }}
+                        </template>
+                      </span>
+                      <NuxtLink
+                        :to="textsLink(document, language.code)"
+                        class="lang-ready__link"
+                      >
+                        {{ t('cms.settings.languages.readiness.open') }}
+                      </NuxtLink>
+                    </li>
+                  </ul>
+                  <button
+                    v-if="summaryOf(language.code)!.incomplete.length > (listed[language.code] ?? LIST_STEP)"
+                    type="button"
+                    class="lang-ready__link lang-ready__more"
+                    @click="listed[language.code] = (listed[language.code] ?? LIST_STEP) + LIST_STEP"
+                  >
+                    {{ t('cms.settings.languages.readiness.more', {
+                      shown: formatCount(Math.min(listed[language.code] ?? LIST_STEP, summaryOf(language.code)!.incomplete.length)),
+                      total: formatCount(summaryOf(language.code)!.incomplete.length),
+                    }) }}
+                  </button>
+                </details>
+              </template>
+            
+            </div>
           </li>
         </ul>
 
@@ -464,11 +772,189 @@ async function confirmDelete() {
 
 .lang-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--cms-space-3);
   min-height: 3.5rem;
   padding: var(--cms-space-2) var(--cms-space-3) var(--cms-space-2) var(--cms-space-1);
   border-radius: var(--cms-radius-md);
+}
+
+/* Readiness of a hidden language: one line under the row, a list that opens (020-5). */
+.lang-ready {
+  display: grid;
+  flex-basis: 100%;
+  gap: var(--cms-space-1);
+  margin-top: calc(-1 * var(--cms-space-1));
+  padding-inline-start: calc(1.75rem + var(--cms-space-3));
+  font-size: var(--cms-type-body-small-size);
+}
+
+.lang-ready__line {
+  margin: 0;
+  color: var(--cms-text-secondary);
+  line-height: var(--cms-type-body-small-line);
+}
+
+/* The icon and the action flow with the text: one line while it fits. */
+.lang-ready__line > :deep(svg),
+.lang-ready__line > .iconify {
+  margin-inline-end: var(--cms-space-1);
+  vertical-align: -2px;
+}
+
+.lang-ready__line > .lang-ready__link {
+  margin-inline-start: var(--cms-space-2);
+}
+
+.lang-ready__line--ready {
+  color: var(--cms-success-text);
+}
+
+.lang-ready__line--missing {
+  color: var(--cms-warning);
+}
+
+.lang-ready__line--error {
+  color: var(--cms-destructive-text);
+}
+
+.lang-ready__state {
+  font-weight: 600;
+}
+
+.lang-ready__progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cms-space-1) var(--cms-space-3);
+}
+
+.lang-ready__label {
+  color: var(--cms-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.lang-ready__bar {
+  position: relative;
+  flex: 0 1 14rem;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--cms-radius-full);
+  background: var(--cms-surface-secondary);
+}
+
+.lang-ready__fill {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  border-radius: inherit;
+  background: var(--cms-success);
+}
+
+.lang-ready__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cms-space-1) var(--cms-space-6);
+  margin: 0;
+}
+
+.lang-ready__stats div {
+  display: flex;
+  align-items: baseline;
+  gap: var(--cms-space-1);
+}
+
+.lang-ready__stats dt {
+  color: var(--cms-text-secondary);
+}
+
+.lang-ready__stats dd {
+  margin: 0;
+  color: var(--cms-foreground);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.lang-ready__note {
+  margin: 0;
+  color: var(--cms-text-secondary);
+  font-size: var(--cms-type-helper-size);
+}
+
+.lang-ready__muted {
+  color: var(--cms-text-secondary);
+  font-size: var(--cms-type-helper-size);
+}
+
+.lang-ready__spin {
+  animation: lang-ready-spin 1s linear infinite;
+}
+
+@keyframes lang-ready-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lang-ready__spin {
+    animation: none;
+  }
+}
+
+.lang-ready__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--cms-primary);
+  font: inherit;
+  font-size: var(--cms-type-helper-size);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.lang-ready__link:hover {
+  text-decoration: underline;
+}
+
+.lang-ready__link:focus-visible {
+  outline: 2px solid var(--cms-ring);
+  outline-offset: 2px;
+  border-radius: var(--cms-radius-sm);
+}
+
+.lang-ready__list summary {
+  cursor: pointer;
+  color: var(--cms-text-secondary);
+}
+
+.lang-ready__rows {
+  max-height: 20rem;
+  overflow-y: auto;
+  margin: var(--cms-space-1) 0 0;
+  padding: 0;
+  border-top: var(--cms-border-width) solid var(--cms-border-subtle);
+  list-style: none;
+}
+
+.lang-ready__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  gap: var(--cms-space-3);
+  padding: 4px 0;
+  border-bottom: var(--cms-border-width) solid var(--cms-border-subtle);
+}
+
+.lang-ready__name {
+  overflow: hidden;
+  color: var(--cms-foreground);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lang-ready__more {
+  justify-self: start;
+  margin-top: var(--cms-space-1);
 }
 
 .lang-row + .lang-row {
@@ -548,6 +1034,11 @@ async function confirmDelete() {
   color: var(--cms-text-secondary);
   font-size: var(--cms-type-label-small-size);
   font-weight: 600;
+}
+
+.lang-row__badge--ready {
+  background: var(--cms-success-subtle);
+  color: var(--cms-success-text);
 }
 
 .lang-row__badge--default {

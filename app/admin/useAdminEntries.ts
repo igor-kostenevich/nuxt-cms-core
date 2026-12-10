@@ -7,6 +7,7 @@ import type { CmsContentOrder } from '../../src/content'
 import type { CmsEntryList, CmsEntryListItem, CmsEntrySort, CmsEntryStatus } from '../types/entries'
 import { adminErrorKey } from './error-key'
 import { reorderInPlace, serverStatuses } from './entries-order'
+import { cmsSchemaHash } from './schema-sync'
 import { useAdminToast } from './useAdminToast'
 
 type Translate = (key: string, params?: Record<string, string | number>) => string
@@ -159,13 +160,14 @@ export function useAdminEntries(options: {
     }
 
     try {
-      await repository.archive(type, entry.id)
+      // Undo confirms the state Archive left: if someone acted on the entry since, it is refused (`changed`).
+      const marker = await repository.archive(type, entry.id)
       await load()
       toasts.toast(options.t('cms.pages.type.archived', { title: titleOf(entry) }), {
         tone: 'success',
         action: {
           label: options.t('cms.pages.type.undo'),
-          run: () => void repository.unarchive(type, entry.id).then(load).catch(fail),
+          run: () => void repository.unarchive(type, entry.id, marker, cmsSchemaHash).then(load).catch(fail),
         },
       })
     } catch (cause) {

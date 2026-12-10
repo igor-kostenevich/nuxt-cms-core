@@ -1,19 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import {
   COLLAPSED_GROUPS_KEY,
-  discardRefused,
-  documentStatus,
   exceedsLimit,
   duplicateOriginals,
-  initialReviewTab,
+  itemBlock,
+  itemStatus,
   navCounter,
   parseCollapsedGroups,
   readCollapsedGroups,
   rowNeedsLabel,
+  saveSummary,
   withSectionStarts,
   writeCollapsedGroups,
 } from '../app/admin/texts-status'
 import type { TextRow } from '../app/admin/texts-rows'
+import type { CmsItemLocale, CmsItemPreview } from '../app/data/repositories/items.repository'
 import type { CmsTextUnit, CmsTextsDocument } from '../app/data/repositories/texts-screen.repository'
 
 // What the Texts screen says about a document, its counters and its rows (019):
@@ -31,41 +32,43 @@ function row(address: string, extra: Partial<CmsTextUnit> = {}, meta: Partial<Te
   return { unit: unit(address, extra), meta: { label: null, kind: 'text', item: null, section: null, context: null, order: [0], ...meta }, sectionStart: null }
 }
 
-describe('status of the open document', () => {
-  const base = { draft: null, translating: false }
+describe('status of the open item (020-3)', () => {
+  const changes = { live: true }
 
-  it('a save that failed, is in conflict or runs comes before the stored state', () => {
+  it('a save that failed, is in conflict or runs comes before the item', () => {
     const withDraft = doc({ draftUpdatedAt: '2026-12-05T10:00:00Z' })
-    expect(documentStatus({ ...base, save: 'conflict', document: withDraft })).toBe('conflict')
-    expect(documentStatus({ ...base, save: 'error', document: withDraft })).toBe('error')
-    expect(documentStatus({ ...base, save: 'saving', document: doc() })).toBe('saving')
+    expect(itemStatus({ save: 'conflict', document: withDraft, item: changes, known: true })).toBe('conflict')
+    expect(itemStatus({ save: 'error', document: withDraft, item: changes, known: true })).toBe('error')
+    expect(itemStatus({ save: 'saving', document: doc(), item: null, known: true })).toBe('saving')
     // Nothing loaded yet: a running save still shows.
-    expect(documentStatus({ ...base, save: 'saving', document: null })).toBe('saving')
+    expect(itemStatus({ save: 'saving', document: null, item: null, known: false })).toBe('saving')
   })
 
-  it('a stored draft of the language is "Draft saved"', () => {
-    expect(documentStatus({ ...base, save: 'saved', document: doc({ draftUpdatedAt: '2026-12-05T10:00:00Z' }) })).toBe('draft')
+  it('a draft in any language is "Unpublished changes", whatever the language shown', () => {
+    // The language on screen has no draft; another one has.
+    expect(itemStatus({ save: 'saved', document: doc(), item: changes, known: true })).toBe('changes')
+    // The list of changes is not read yet: the draft on screen says it.
+    expect(itemStatus({ save: 'saved', document: doc({ draftUpdatedAt: '2026-12-05T10:00:00Z' }), item: null, known: false })).toBe('changes')
   })
 
-  it('"Published" only with stored texts and no draft — never from texts of code or a fallback', () => {
-    expect(documentStatus({ ...base, save: 'saved', document: doc() })).toBe('published')
-    // Every text from code: nothing in the database says it was published.
-    expect(documentStatus({ ...base, save: 'saved', document: doc({ units: [unit('a', { original: null, codeText: 'Hi' })] }) })).toBeNull()
-    // A translation with no stored translation: the site shows the original (fallback).
-    expect(documentStatus({ save: 'saved', draft: null, translating: true, document: doc() })).toBe('untranslated')
-    expect(documentStatus({ save: 'saved', draft: null, translating: true, document: doc({ units: [unit('a', { translation: 'Привіт' })] }) })).toBe('published')
+  it('"On the site" only when the list of changes is known and the item is not in it', () => {
+    expect(itemStatus({ save: 'saved', document: doc(), item: null, known: true })).toBe('live')
+    expect(itemStatus({ save: 'saved', document: doc(), item: null, known: false })).toBeNull()
+    expect(itemStatus({ save: 'saved', document: null, item: null, known: true })).toBeNull()
   })
 
-  it('nothing to translate is not "Not translated"', () => {
-    const empty = doc({ units: [unit('a', { original: null, counted: false })] })
-    expect(documentStatus({ save: 'saved', draft: null, translating: true, document: empty })).toBeNull()
-  })
-
-  it('an entry off the site is "Unpublished": archived, or its draft refused as entry_off_site', () => {
+  it('an entry not on the site is "Not on the site": taken off, or never published in its original', () => {
     const entry = doc({ kind: 'entry', entryType: 'post', draftUpdatedAt: '2026-12-05T10:00:00Z' })
-    expect(documentStatus({ ...base, save: 'saved', document: entry, draft: { publishReason: 'entry_off_site' } })).toBe('unpublished')
-    expect(documentStatus({ ...base, save: 'saved', document: doc({ kind: 'entry', archived: true }) })).toBe('unpublished')
-    expect(documentStatus({ ...base, save: 'saved', document: entry, draft: { publishReason: 'other_changes' } })).toBe('draft')
+    expect(itemStatus({ save: 'saved', document: entry, item: { live: false }, known: true })).toBe('offSite')
+    expect(itemStatus({ save: 'saved', document: doc({ kind: 'entry', archived: true }), item: null, known: true })).toBe('offSite')
+    expect(itemStatus({ save: 'saved', document: entry, item: { live: true }, known: true })).toBe('changes')
+    // A page is always on the site.
+    expect(itemStatus({ save: 'saved', document: doc(), item: { live: false }, known: true })).toBe('changes')
+  })
+
+  it('how much is translated is not a status', () => {
+    const untranslated = doc({ units: [unit('a', { translation: null, counted: true })] })
+    expect(itemStatus({ save: 'saved', document: untranslated, item: null, known: true })).toBe('live')
   })
 })
 
@@ -132,14 +135,6 @@ describe('the name of a row without the Field column', () => {
   })
 })
 
-describe('the first tab of Review changes', () => {
-  it('what can be published first, else what needs its editor', () => {
-    expect(initialReviewTab(4, 12)).toBe('ready')
-    expect(initialReviewTab(4, 0)).toBe('ready')
-    expect(initialReviewTab(0, 12)).toBe('blocked')
-  })
-})
-
 describe('fixes after the review of 019', () => {
   it('a text over its limit, counted as the database counts it', () => {
     expect(exceedsLimit({ maxLength: 5 }, 'abcdef')).toBe(true)
@@ -163,15 +158,92 @@ describe('fixes after the review of 019', () => {
     expect(withSectionStarts([rows[0]!, rows[2]!]).map(item => item.sectionStart)).toEqual(['Hero', 'Services'])
     expect(withSectionStarts([rows[2]!]).map(item => item.sectionStart)).toEqual(['Services'])
   })
+})
 
-  it('Revert to published is withheld only for refusals that last', () => {
-    expect(discardRefused({ discardReason: 'entry_initial_draft' })).toBe(true)
-    expect(discardRefused({ discardReason: 'other_changes' })).toBe(true)
-    expect(discardRefused({ discardReason: 'schema' })).toBe(true)
-    // Passing ones (and no answer) leave it to the server.
-    expect(discardRefused({ discardReason: 'changed' })).toBe(false)
-    expect(discardRefused({ discardReason: 'open_in_editor' })).toBe(false)
-    expect(discardRefused({ discardReason: null })).toBe(false)
-    expect(discardRefused(null)).toBe(false)
+function language(code: string, extra: Partial<CmsItemLocale> = {}): CmsItemLocale {
+  return { locale: code, active: true, isDefault: code === 'en', draftUpdatedAt: '2026-12-07T10:00:00Z', draftBy: 'me@example.test', draftMine: true, changes: 1, publishedAt: null, otherChanges: false, ...extra }
+}
+
+function preview(extra: Partial<CmsItemPreview> = {}): CmsItemPreview {
+  return {
+    target: { page: 'home' },
+    kind: 'page',
+    marker: 'm1',
+    live: true,
+    archived: false,
+    originalPublished: true,
+    openInEditor: false,
+    openBy: null,
+    locales: [language('en')],
+    gaps: [],
+    missing: [],
+    blocked: null,
+    ...extra,
+  }
+}
+
+describe('why an item cannot be saved to the site (020-3)', () => {
+  it('can go: null', () => {
+    expect(itemBlock(preview())).toBeNull()
+    // Old gaps that the changes do not add do not block (020-2).
+    expect(itemBlock(preview({ missing: [{ locale: 'uk', count: 3, addresses: ['a'] }] }))).toBeNull()
+  })
+
+  it('each refusal, by the preview', () => {
+    expect(itemBlock(preview({ marker: null }))).toBe('not_found')
+    expect(itemBlock(preview({ blocked: 'not_found' }))).toBe('not_found')
+    expect(itemBlock(preview({ blocked: 'no_draft' }))).toBe('no_draft')
+    expect(itemBlock(preview({ kind: 'entry', target: { entry: 'e1', type: 'post' }, live: false }))).toBe('not_live')
+    expect(itemBlock(preview({ openInEditor: true, openBy: 'Ann' }))).toBe('open_in_editor')
+    expect(itemBlock(preview({ blocked: 'schema' }))).toBe('schema')
+    expect(itemBlock(preview({ locales: [language('en'), language('uk', { otherChanges: true })] }))).toBe('other_changes')
+    expect(itemBlock(preview({ gaps: [{ locale: 'uk', count: 2, addresses: ['hero.title'] }] }))).toBe('incomplete')
+    expect(itemBlock(preview({ blocked: 'incomplete' }))).toBe('incomplete')
+  })
+
+  it('an entry not on the site is said first: its changes stay in the draft, whatever else holds', () => {
+    expect(itemBlock(preview({ kind: 'entry', live: false, archived: true, openInEditor: true, blocked: 'incomplete' }))).toBe('not_live')
+  })
+
+  it('an item open in the editor is said before what is in its drafts', () => {
+    expect(itemBlock(preview({ openInEditor: true, locales: [language('en', { otherChanges: true })] }))).toBe('open_in_editor')
+  })
+})
+
+describe('the confirmation of "Save changes to site" (020-3)', () => {
+  it('counts what goes; what stays in drafts is listed with why', () => {
+    const list = [
+      preview({ target: { page: 'home' }, locales: [language('en', { changes: 2 }), language('uk', { changes: 3 })] }),
+      preview({ target: { texts: 'nav' }, kind: 'texts', locales: [language('de', { changes: 1, active: false })] }),
+      preview({ target: { page: 'about' }, gaps: [{ locale: 'uk', count: 1, addresses: ['a'] }] }),
+      preview({ target: { entry: 'e1', type: 'post' }, kind: 'entry', live: false }),
+    ]
+    const summary = saveSummary(list, ['en', 'uk', 'de'])
+
+    expect(summary.ready.map(item => item.target)).toEqual([{ page: 'home' }, { texts: 'nav' }])
+    expect(summary.blocked.map(item => item.block)).toEqual(['incomplete', 'not_live'])
+    expect(summary.changes).toBe(6)
+    // In the order of the site; a hidden language goes too.
+    expect(summary.locales).toEqual(['en', 'uk', 'de'])
+    expect(summary.others).toBe(false)
+  })
+
+  it('languages without a draft are not counted; other people\'s work is said', () => {
+    const summary = saveSummary([
+      preview({ locales: [language('en', { draftUpdatedAt: null, changes: null }), language('uk', { draftMine: false, draftBy: 'ann@example.test' })] }),
+    ])
+
+    expect(summary.locales).toEqual(['uk'])
+    expect(summary.changes).toBe(1)
+    expect(summary.others).toBe(true)
+  })
+
+  it('other people\'s work in an item that stays in drafts is not said', () => {
+    const summary = saveSummary([
+      preview(),
+      preview({ target: { page: 'about' }, locales: [language('en', { draftMine: false, otherChanges: true })] }),
+    ])
+
+    expect(summary.others).toBe(false)
   })
 })

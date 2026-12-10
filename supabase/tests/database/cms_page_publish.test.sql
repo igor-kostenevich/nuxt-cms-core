@@ -1,4 +1,6 @@
 -- Draft / Publish / Restore and Content Lock (007): `npm run test:db`.
+-- Publish and Restore go through cms_item_publish / cms_item_restore (020-1;
+-- the per-language functions are gone since 020-8); the page has one language.
 -- Self-contained like cms_core.test.sql: own users and page, one transaction,
 -- rolled back at the end.
 
@@ -6,7 +8,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(52);
+select plan(53);
 
 -- Fixture, written as the migration owner -------------------------------------
 
@@ -33,6 +35,20 @@ end;
 $$;
 
 grant execute on function public.cms_test_fail_publish() to authenticated;
+
+-- The page with a fresh marker: publish → `status:reason`; restore → its result.
+create function pg_temp.item_marker() returns text language sql as $f$
+  select p.preview ->> 'marker' from public.cms_item_preview('[{"page": "publish-fixture"}]', null) p $f$;
+create function pg_temp.item_publish(lock_token uuid) returns text language sql as $f$
+  select r.status || ':' || coalesce(r.reason, '') from public.cms_item_publish(
+    jsonb_build_array(jsonb_build_object('target', '{"page": "publish-fixture"}'::jsonb, 'marker', pg_temp.item_marker(),
+                                         'versionId', gen_random_uuid(), 'lockToken', lock_token)),
+    null, 'editor') r $f$;
+create function pg_temp.item_restore(revision uuid, lock_token uuid, replace_drafts boolean default false) returns jsonb language sql as $f$
+  select public.cms_item_restore('{"page": "publish-fixture"}', revision, pg_temp.item_marker(), replace_drafts, null, lock_token) $f$;
+grant execute on function pg_temp.item_marker() to authenticated;
+grant execute on function pg_temp.item_publish(uuid) to authenticated;
+grant execute on function pg_temp.item_restore(uuid, uuid, boolean) to authenticated;
 
 -- Internal helpers write without checking permission or lock: no client may call them.
 select ok(
@@ -136,7 +152,7 @@ select throws_ok(
 );
 
 select throws_ok(
-  $$ select public.cms_page_publish('publish-fixture', 'en', current_setting('cms_test.token_e1')::uuid) $$,
+  $$ select pg_temp.item_publish(current_setting('cms_test.token_e1')::uuid) $$,
   '42501', null, 'an editor cannot publish'
 );
 
@@ -193,11 +209,7 @@ select lives_ok(
 select set_config('request.jwt.claims', '{"sub": "00000000-0000-4000-8000-0000000007a1", "role": "authenticated"}', true);
 select set_config('cms_test.token_a', public.cms_page_lock_acquire('publish-fixture')::text, true);
 
-select isnt(
-  public.cms_page_publish('publish-fixture', 'en', current_setting('cms_test.token_a')::uuid),
-  null,
-  'admin publishes the saved draft'
-);
+select is(pg_temp.item_publish(current_setting('cms_test.token_a')::uuid), 'published:', 'admin publishes the saved draft');
 
 reset role;
 set local role anon;
@@ -238,10 +250,7 @@ select results_eq(
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub": "00000000-0000-4000-8000-0000000007a1", "role": "authenticated"}', true);
 
-select throws_ok(
-  $$ select public.cms_page_publish('publish-fixture', 'en', current_setting('cms_test.token_a')::uuid) $$,
-  'P0002', null, 'publishing without a draft is refused'
-);
+select is(pg_temp.item_publish(current_setting('cms_test.token_a')::uuid), 'skipped:no_draft', 'publishing without a draft is refused');
 
 select throws_ok(
   $$ update public.cms_page_revisions set content = '{}' $$,
@@ -259,7 +268,7 @@ create trigger cms_test_fail_publish
 set local role authenticated;
 
 select throws_ok(
-  $$ select public.cms_page_publish('publish-fixture', 'en', current_setting('cms_test.token_a')::uuid) $$,
+  $$ select pg_temp.item_publish(current_setting('cms_test.token_a')::uuid) $$,
   'P0001', 'publish interrupted by test', 'a failure in the last step fails the whole publish'
 );
 
@@ -281,11 +290,7 @@ select results_eq(
 
 set local role authenticated;
 
-select isnt(
-  public.cms_page_publish('publish-fixture', 'en', current_setting('cms_test.token_a')::uuid),
-  null,
-  'publish succeeds once the failure is gone'
-);
+select is(pg_temp.item_publish(current_setting('cms_test.token_a')::uuid), 'published:', 'publish succeeds once the failure is gone');
 
 reset role;
 
@@ -339,10 +344,7 @@ select is_empty(
 -- Restore ----------------------------------------------------------------------------
 
 select isnt(
-  public.cms_page_restore(
-    'publish-fixture', 'en', current_setting('cms_test.revision_first')::uuid,
-    current_setting('cms_test.token_a')::uuid
-  ),
+  pg_temp.item_restore(current_setting('cms_test.revision_first')::uuid, current_setting('cms_test.token_a')::uuid),
   null,
   'restore without a draft creates a draft from the revision'
 );
@@ -357,35 +359,30 @@ select results_eq(
 );
 
 select throws_ok(
-  $$
-    select public.cms_page_restore(
-      'publish-fixture', 'en', current_setting('cms_test.revision_second')::uuid,
-      current_setting('cms_test.token_a')::uuid
-    )
-  $$,
+  $$ select pg_temp.item_restore(current_setting('cms_test.revision_second')::uuid, current_setting('cms_test.token_a')::uuid) $$,
   'CMSCF', null, 'restore does not replace an existing draft without confirmation'
 );
 
-select is(
-  public.cms_page_restore(
-    'publish-fixture', 'en', current_setting('cms_test.revision_second')::uuid,
-    current_setting('cms_test.token_a')::uuid, true
-  ),
-  null,
-  'confirmed restore of the published version resets the page: no draft is left'
+select lives_ok(
+  $$ select pg_temp.item_restore(current_setting('cms_test.revision_second')::uuid, current_setting('cms_test.token_a')::uuid, true) $$,
+  'a confirmed restore replaces the draft'
+);
+
+select is_empty(
+  $$ select 1 from public.cms_page_draft d join public.cms_pages p on p.id = d.page_id where p.key = 'publish-fixture' $$,
+  'restoring the published version resets the page: no draft is left'
 );
 
 select throws_ok(
-  $$
-    select public.cms_page_restore(
-      'publish-fixture', 'en', gen_random_uuid(), current_setting('cms_test.token_a')::uuid
-    )
-  $$,
+  $$ select pg_temp.item_restore(gen_random_uuid(), current_setting('cms_test.token_a')::uuid) $$,
   'P0002', null, 'restore refuses a revision that does not exist'
 );
 
--- Revisions of another page and of another locale, written as the owner.
+-- A revision of another page, and a legacy revision (before 020-1: one
+-- language, no version) of this page in a hidden language, written as the owner.
 reset role;
+insert into public.cms_languages (code, name, native_name, is_default, active, sort_order)
+  values ('xq', 'Hidden', 'Hidden', false, false, 99);
 insert into public.cms_pages (id, key) values ('00000000-0000-4000-8000-000000000071', 'other-fixture');
 insert into public.cms_page_revisions (id, page_id, locale, content)
 values
@@ -393,27 +390,20 @@ values
   (
     '00000000-0000-4000-8000-0000000007f2',
     (select id from public.cms_pages where key = 'publish-fixture'),
-    'uk',
+    'xq',
     '{"title": "Other locale"}'
   );
 set local role authenticated;
 
 select throws_ok(
-  $$
-    select public.cms_page_restore(
-      'publish-fixture', 'en', '00000000-0000-4000-8000-0000000007f1', current_setting('cms_test.token_a')::uuid
-    )
-  $$,
+  $$ select pg_temp.item_restore('00000000-0000-4000-8000-0000000007f1', current_setting('cms_test.token_a')::uuid) $$,
   'P0002', null, 'restore refuses a revision of another page'
 );
 
-select throws_ok(
-  $$
-    select public.cms_page_restore(
-      'publish-fixture', 'en', '00000000-0000-4000-8000-0000000007f2', current_setting('cms_test.token_a')::uuid
-    )
-  $$,
-  'P0002', null, 'restore refuses a revision of the same page in another locale'
+select is(
+  pg_temp.item_restore('00000000-0000-4000-8000-0000000007f2', current_setting('cms_test.token_a')::uuid, true) -> 'locales',
+  '["xq"]'::jsonb,
+  'a legacy revision restores its one language only'
 );
 
 -- Stale locks, takeover and force unlock ---------------------------------------------------

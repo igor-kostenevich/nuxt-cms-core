@@ -9,7 +9,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(90);
+select plan(85);
 
 insert into auth.users (id, email)
 values
@@ -469,18 +469,8 @@ select throws_ok(
   'P0002', null, 'a deleted language stops the import'
 );
 
--- The list of drafts is read page by page (the API cuts a list at 1000 rows, silently) ----
-
-select is(
-  (select count(*)::integer from public.cms_texts_drafts('en', current_setting('cms_test.hash'))),
-  (select count(*)::integer from generate_series(0, 9) as o, lateral public.cms_texts_drafts('en', current_setting('cms_test.hash'), 1, o)),
-  'pages of one document add up to the whole list'
-);
-select is(
-  (select count(distinct d.target)::integer from generate_series(0, 9) as o, lateral public.cms_texts_drafts('en', current_setting('cms_test.hash'), 1, o) as d),
-  (select count(*)::integer from public.cms_texts_drafts('en', current_setting('cms_test.hash'))),
-  'no document twice, none left out'
-);
+-- The list of drafts is read page by page: cms_item_drafts (cms_item_drafts.test.sql)
+-- since 020-3; the per-language list is gone (020-8).
 
 -- Rights --------------------------------------------------------------------------------
 
@@ -717,24 +707,8 @@ select is(
   'a target with a malformed id is not found; the other documents of the batch are decided'
 );
 
--- Publish and Discard act on the draft that was read ------------------------------------------
-
-reset role;
-select throws_ok(
-  $$ select * from public.cms_texts_items('[{"target": {"page": "bigpage"}}]') $$,
-  '22023', null, 'Publish and Discard need the marker of the draft they were read with (every item)'
-);
-set local role authenticated;
-select set_config('request.jwt.claims', '{"sub": "00000000-0000-4000-8000-000000004c01", "role": "authenticated"}', true);
-select throws_ok(
-  $$ select * from public.cms_texts_discard('en', '[{"target": {"page": "bigpage"}, "draftUpdatedAt": null}]', null) $$,
-  '22023', null, 'Discard needs it too (null is not a marker)'
-);
-select is(
-  (select r.reason from public.cms_texts_discard('en', jsonb_build_array(jsonb_build_object('target', '{"page": "bigpage"}'::jsonb, 'draftUpdatedAt', '2020-01-01T00:00:00+00:00')), null) r),
-  'changed',
-  'a marker that is not the draft''s is refused as changed'
-);
+-- Publish and Discard act on the state that was read: the marker of
+-- cms_item_* (cms_item_publication.test.sql) since 020-1.
 
 -- Counters: only for a language of the site; deterministic walk ------------------------------
 

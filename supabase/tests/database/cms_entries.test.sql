@@ -16,7 +16,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(82);
+select plan(83);
 
 -- Fixture -------------------------------------------------------------------------
 
@@ -47,6 +47,30 @@ values
 
 insert into public.cms_pages (id, key) values ('00000000-0000-4000-8000-000000001400', 'entries-page-fixture');
 
+-- The schema an entry is published by (its texts: title and city; no route —
+-- addresses are cms_entry_slugs.test.sql).
+insert into public.cms_schema (id, spec, hash, build_id, built_at)
+  values (1, '{"types": {"job": {"route": false, "fields": {"title": {"type": "text"}, "city": {"type": "text"}}}}, "texts": []}',
+          repeat('a', 64), 'pgtap', now())
+  on conflict (id) do update set spec = excluded.spec, hash = excluded.hash;
+
+-- Publish and restore go through the item RPCs (020-1; the per-language ones
+-- are gone since 020-8), each with a fresh marker. Publish: `status:reason`.
+create function pg_temp.item_marker(target jsonb) returns text language sql as $f$
+  select p.preview ->> 'marker' from public.cms_item_preview(jsonb_build_array(target), repeat('a', 64)) p $f$;
+create function pg_temp.item_publish(target jsonb, lock_token uuid default null)
+returns text language sql as $f$
+  select r.status || ':' || coalesce(r.reason, '') from public.cms_item_publish(
+    jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('target', target, 'marker', pg_temp.item_marker(target),
+                                                           'versionId', gen_random_uuid(), 'lockToken', lock_token))),
+    repeat('a', 64), 'editor') r $f$;
+create function pg_temp.item_restore(target jsonb, revision uuid, lock_token uuid default null, replace_drafts boolean default false)
+returns jsonb language sql as $f$
+  select public.cms_item_restore(target, revision, pg_temp.item_marker(target), replace_drafts, repeat('a', 64), lock_token) $f$;
+grant execute on function pg_temp.item_marker(jsonb) to authenticated;
+grant execute on function pg_temp.item_publish(jsonb, uuid) to authenticated;
+grant execute on function pg_temp.item_restore(jsonb, uuid, uuid, boolean) to authenticated;
+
 -- Acting as a signed-in user: `select pg_temp.act('…'); set local role authenticated;`.
 create function pg_temp.act(user_id text)
 returns void
@@ -75,7 +99,7 @@ select is(
      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
      where n.nspname = 'public'
        and p.proname in ('cms_entry_lock_row', 'cms_entry_take_lock', 'cms_entry_held_lock', 'cms_entry_check_title',
-                         'cms_entry_title_of', 'cms_document_event', 'cms_document_restore', 'cms_entry_keep_type')
+                         'cms_entry_title_of', 'cms_document_event', 'cms_entry_keep_type')
        and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))),
   0,
   'internal entry functions: no client may call them'
@@ -99,10 +123,10 @@ select is(
      where n.nspname = 'public'
        and p.proname in ('cms_entry_create', 'cms_entry_lock_acquire', 'cms_entry_lock_heartbeat', 'cms_entry_lock_release',
                          'cms_entry_lock_force_unlock', 'cms_entry_lock_status', 'cms_entry_get_editable',
-                         'cms_entry_locale_states', 'cms_entry_save_draft', 'cms_entry_publish', 'cms_entry_restore')
+                         'cms_entry_locale_states', 'cms_entry_save_draft')
        and has_function_privilege('authenticated', p.oid, 'execute')),
-  11,
-  'signed-in users call the 11 entry RPCs (each checks the CMS permission)'
+  9,
+  'signed-in users call the 9 entry RPCs (each checks the CMS permission)'
 );
 
 select ok(
@@ -468,8 +492,7 @@ select is(
 );
 
 select throws_ok(
-  format($$ select public.cms_entry_publish('job', '00000000-0000-4000-8000-000000001410', 'xa', %L) $$,
-         current_setting('t.retry_token')),
+  format($$ select pg_temp.item_publish('{"entry": "00000000-0000-4000-8000-000000001410", "type": "job"}', %L) $$, current_setting('t.retry_token')),
   '42501', null,
   'an editor cannot publish'
 );
@@ -513,28 +536,36 @@ select set_config('t.admin_token', public.cms_entry_lock_acquire('job', '0000000
 
 select ok(current_setting('t.admin_token') <> '', 'and takes the lock');
 
-select ok(
-  (select public.cms_entry_publish('job', '00000000-0000-4000-8000-000000001410', 'xa', current_setting('t.admin_token')::uuid)) is not null,
-  'the admin publishes the draft'
-);
-
-select throws_ok(
-  format($$ select public.cms_entry_publish('job', '00000000-0000-4000-8000-000000001410', 'xa', %L) $$,
-         current_setting('t.admin_token')),
-  'P0002', null,
-  'nothing left to publish'
-);
-
+-- The first publication puts the entry on the site in every active language at
+-- once, so the translation must be complete first (020-1, gate of 020-2).
 select lives_ok(
   format($$ select public.cms_entry_save_draft('job', '00000000-0000-4000-8000-000000001410', 'xb', '{"title": "Designerin"}', %L) $$,
          current_setting('t.admin_token')),
   'a translation saves without the original''s other fields'
 );
 
+select is(
+  pg_temp.item_publish('{"entry": "00000000-0000-4000-8000-000000001410", "type": "job"}', current_setting('t.admin_token')::uuid),
+  'skipped:incomplete',
+  'an entry goes on the site first only with every active language translated'
+);
+
 select lives_ok(
-  format($$ select public.cms_entry_publish('job', '00000000-0000-4000-8000-000000001410', 'xb', %L) $$,
+  format($$ select public.cms_entry_save_draft('job', '00000000-0000-4000-8000-000000001410', 'xb', '{"title": "Designerin", "city": "Kyjiw"}', %L) $$,
          current_setting('t.admin_token')),
-  'and publishes'
+  'the translation is completed'
+);
+
+select is(
+  pg_temp.item_publish('{"entry": "00000000-0000-4000-8000-000000001410", "type": "job"}', current_setting('t.admin_token')::uuid),
+  'published:',
+  'the admin publishes the entry, original and translation together'
+);
+
+select is(
+  pg_temp.item_publish('{"entry": "00000000-0000-4000-8000-000000001410", "type": "job"}', current_setting('t.admin_token')::uuid),
+  'skipped:no_draft',
+  'nothing left to publish'
 );
 
 select is(
@@ -557,20 +588,20 @@ select set_config('t.revision', (
 ), true);
 
 select throws_ok(
-  format($$ select public.cms_entry_restore('job', '00000000-0000-4000-8000-000000001410', 'xa', %L, %L) $$,
+  format($$ select pg_temp.item_restore('{"entry": "00000000-0000-4000-8000-000000001410", "type": "job"}', %L, %L) $$,
          current_setting('t.revision'), current_setting('t.admin_token')),
   'CMSCF', null,
   'restore does not replace a draft unless asked'
 );
 
 select lives_ok(
-  format($$ select public.cms_entry_restore('job', '00000000-0000-4000-8000-000000001410', 'xa', %L, %L, true) $$,
+  format($$ select pg_temp.item_restore('{"entry": "00000000-0000-4000-8000-000000001410", "type": "job"}', %L, %L, true) $$,
          current_setting('t.revision'), current_setting('t.admin_token')),
   'restore replaces the draft when asked'
 );
 
 select throws_ok(
-  format($$ select public.cms_entry_restore('job', '00000000-0000-4000-8000-000000001410', 'xa', %L, %L, true) $$,
+  format($$ select pg_temp.item_restore('{"entry": "00000000-0000-4000-8000-000000001410", "type": "job"}', %L, %L, true) $$,
          '00000000-0000-4000-8000-0000000014ff', current_setting('t.admin_token')),
   'P0002', null,
   'a revision of another document is not found'
@@ -595,7 +626,7 @@ select is(
 select is(
   (select count(*)::int from public.cms_page_revisions where page_id = '00000000-0000-4000-8000-000000001410'),
   2,
-  'each publish made a revision'
+  'the publication made one revision per language'
 );
 
 select ok(
@@ -610,12 +641,12 @@ select is(
      where entity_id = '00000000-0000-4000-8000-000000001410' and action <> 'create'),
   array[
     'force_unlock:entry:Designer 2:job',
-    'publish:entry:Designer 2:job',
+    -- One event for the item, whatever its languages; a refusal records none.
     'publish:entry:Designer 2:job',
     -- The label is the title after the change: the restored one.
     'restore:entry:Designer 2:job'
   ],
-  'Activity records unlock, both publications and the restore as entry events'
+  'Activity records the unlock, the publication and the restore as entry events'
 );
 
 select is(

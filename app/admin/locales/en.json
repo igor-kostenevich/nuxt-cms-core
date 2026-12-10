@@ -82,8 +82,7 @@
         "label": "Settings sections",
         "general": "General",
         "brand": "Brand",
-        "languages": "Languages",
-        "editing": "Editing"
+        "languages": "Languages"
       },
       "siteNameTranslationHint": "Leave empty to show the name in the default language.",
       "languages": {
@@ -119,16 +118,36 @@
         "deleteBody": "All of its translations are deleted for good: page texts, drafts, publication history and the site name in this language. This cannot be undone.",
         "deleteHint": "To only take it off the site and keep the translations, turn off \"On the site\" instead.",
         "deleteConfirm": "Delete for good",
-        "deleted": "{name} deleted with its translations."
+        "deleted": "{name} deleted with its translations.",
+        "readiness": {
+          "checkingStart": "Checking readiness…",
+          "checking": "Checking readiness… documents checked: {done} of {total}",
+          "recheck": "Check again",
+          "retry": "Retry",
+          "failed": "Could not check the readiness.",
+          "changing": "The site kept changing during the check.",
+          "documents": "Documents that need attention: {count}",
+          "rowMissing": "missing: {count}",
+          "rowDrafted": "in the draft: {count}",
+          "open": "Open in Texts",
+          "more": "Show more ({shown} of {total})",
+          "switchBlocked": "The language can be shown once every text is translated and saved to the site.",
+          "notReadyToast": "{name} is not ready to activate: some texts are not saved to the site in it yet.",
+          "statusReady": "Ready to activate",
+          "statusNotReady": "Not ready to activate",
+          "published": "Translations saved to the site: {translated} / {total}",
+          "publishedBar": "Translations saved to the site",
+          "statPublished": "Saved to the site",
+          "statDrafted": "Only in drafts",
+          "statMissing": "Not translated",
+          "visibility": "The language is hidden: visitors do not see its translations, even those saved to the site, until it is activated.",
+          "badgeReady": "Ready to activate",
+          "badgeReadyTooltip": "Every text is translated and saved to the site. Visitors see the language once it is activated."
+        }
       },
       "siteNameDefaultHint": "In {language}, the main language of the site.",
       "siteNameOther": "Site name in other languages",
       "siteNameFilled": "{filled} of {total} filled in",
-      "editing": {
-        "scope": "These preferences apply only to you, in this browser.",
-        "confirmPublish": "Confirm before publishing",
-        "confirmPublishHint": "Before Publish, show a reminder that the changes appear on the site right away."
-      },
       "analytics": {
         "title": "Statistics",
         "enabled": "Collect visit statistics",
@@ -154,7 +173,10 @@
       "slugTaken": "This address is already taken. Choose another one.",
       "unknown": "Something went wrong. Try again.",
       "entryLive": "This entry is on the site. Take it off the site first, then delete it.",
-      "schemaChanged": "The site was updated. Reload the page to continue."
+      "schemaChanged": "The site was updated. Reload the page to continue.",
+      "schemaSync": "The site schema could not be updated on the server. Try again; if it repeats, ask the site administrator.",
+      "changed": "Something changed here while you were confirming. Review it again.",
+      "incomplete": "Not every text is translated for the languages of the site. Add and publish the translations first."
     },
     "editor": {
       "toolbar": {
@@ -298,7 +320,7 @@
         "current": "Live now",
         "restore": "Restore",
         "restoreTitle": "Restore this version?",
-        "restoreBody": "It becomes the draft. Your unsaved changes and the current draft are replaced. The live site does not change until you publish.",
+        "restoreBody": "The version goes back into the drafts. The site does not change until you publish.",
         "restored": "Version restored as draft",
         "close": "Close",
         "reset": "Reset page to the published version",
@@ -306,15 +328,30 @@
         "resetBody": "Every field returns to the published version. Save the draft to keep it.",
         "restoreVersion": "Restore the version of {date}",
         "fromActivity": "Version from the activity log",
-        "targetMissing": "The version from the activity log was not found: it was deleted with its language, or it belongs to another page or language."
+        "targetMissing": "The version from the activity log was not found: it was deleted with its language, or it belongs to another page or language.",
+        "restoreAdminOnly": "Only an owner or admin can restore a version.",
+        "legacy": "Old history · {language}",
+        "source": {
+          "csv": "from a CSV import",
+          "texts": "from Texts"
+        },
+        "nothingToRestore": "Nothing to restore: the languages of this version were deleted ({languages}).",
+        "plan": {
+          "restored": "Restored: {languages}.",
+          "replaced": "Unpublished changes are replaced in: {languages}.",
+          "untouched": "Drafts stay as they are in: {languages}.",
+          "skipped": "Skipped (language deleted): {languages}."
+        },
+        "lastPublication": "Last publication",
+        "more": "Show more ({shown} of {total})",
+        "unsavedLost": "Unsaved changes on this page are lost.",
+        "restoreToDraft": "Restore to draft"
       },
       "toasts": {
         "saved": "Draft saved",
         "published": "Published",
         "publishFailed": "Not published",
-        "saveFailed": "Draft not saved",
-        "publishedUntranslated": "Published. Not translated: {languages}. These languages show the original.",
-        "publishedUntranslatedMany": "Published. Fully translated: {done} of {total} languages."
+        "saveFailed": "Draft not saved"
       },
       "load": {
         "failed": "The page could not be opened for editing.",
@@ -451,7 +488,6 @@
         "body": "The changes will appear on the site right away.",
         "confirm": "Publish",
         "cancel": "Cancel",
-        "dontAsk": "Don’t ask again",
         "untranslated": "Not translated: {languages}. These languages will show the original on the site.",
         "fields": {
           "one": "{count} field",
@@ -460,7 +496,9 @@
           "other": "{count} fields"
         },
         "untranslatedMany": "Fully translated: {done} of {total} languages. The rest will show the original on the site.",
-        "showLanguages": "Show languages"
+        "showLanguages": "Show languages",
+        "otherDrafts": "Changes in other languages go to the site with them: {languages}.",
+        "newGaps": "Not published: these changes add untranslated texts — {languages}. Translate them first."
       },
       "remove": {
         "label": "Delete for good",
@@ -475,6 +513,11 @@
       },
       "takeOff": {
         "failed": "Not taken off the site"
+      },
+      "awaitingAdmin": {
+        "label": "Awaiting publication by an admin",
+        "short": "Awaiting an admin",
+        "hint": "Your changes are saved as a draft. An owner or admin puts them on the site."
       }
     },
     "media": {
@@ -542,10 +585,7 @@
     "texts": {
       "language": "Language",
       "hiddenLanguage": "{name} · hidden on the site",
-      "publish": "Publish translation ({count})",
-      "nothingToPublish": "No changes to publish",
-      "published": "Documents published: {published} ({name}).",
-      "publishedSkipped": "Documents published: {published}. Skipped (the draft changed or the document was opened in the editor): {skipped}.",
+      "nothingToPublish": "No changes to save to the site",
       "groups": "Groups of texts",
       "pages": "Pages",
       "siteTexts": "Site texts",
@@ -562,7 +602,6 @@
         "image": "Image description (alt)"
       },
       "inItem": "{name} · item {number}",
-      "publishChosen": "Publish ({count})",
       "unsaved": "Some texts were not saved. Fix the marked fields and try again.",
       "notSaved": "Not saved: leave the field again to retry",
       "schemaUnavailable": "Site texts and collections are unavailable: the server cannot update the site schema (the secret key is not set). Pages can still be edited.",
@@ -577,9 +616,14 @@
         "changed": "Changed while the dialog was open",
         "slug_conflict": "The address is taken by another entry",
         "schema": "The site schema is not up to date",
-        "permission": "Publishing needs an owner or admin",
         "no_draft": "Nothing to publish",
-        "not_found": "No longer exists"
+        "not_found": "No longer exists",
+        "incomplete": "These changes add untranslated texts",
+        "lock_lost": "The editing session is no longer active",
+        "slug_required": "The entry needs an address",
+        "version_conflict": "This publication was already confirmed with other changes",
+        "invalid_version": "Invalid publication",
+        "no_original": "The original of the entry is needed first"
       },
       "discovery": {
         "progress": "Updating fields · {done}/{total}",
@@ -634,7 +678,7 @@
       "countLine": "Texts: {count}",
       "untranslatedOnly": "Untranslated only",
       "editMode": "Edit Mode",
-      "autosaveHint": "Changes are saved as drafts automatically. They go live once published from “Review changes”.",
+      "autosaveHint": "Changes are saved as drafts automatically. They go live once saved to the site.",
       "openBy": "Open in the editor by {name}: read only here until it is closed.",
       "openInEditorNow": "Open in the editor: read only here until it is closed.",
       "readOnlyRights": "You can view texts, but not change them.",
@@ -643,15 +687,25 @@
       "titleField": "Title",
       "discard": "Revert to published",
       "discarded": "Changes discarded: the published text is back.",
-      "discardTitle": "Revert to published · {name} · {language}",
-      "discardText": "Every unpublished change of this document in this language is deleted, and the fields show the published texts again. Nothing changes on the site. Changes of images or structure made in the editor are reverted in the editor.",
-      "restoreTitle": "Restore · {name} · {language}",
-      "restoreText": "A published version goes back into the draft. Nothing goes live until it is published from “Review changes”.",
+      "discardTitle": "Revert to published · {name}",
+      "discardText": "The unpublished changes of this document are deleted in every language, and the fields show the published texts again. Nothing changes on the site.",
+      "discardLanguage": "{language} — changes: {count}",
+      "discardOthers": "Some of them are other people's changes: they go too.",
+      "discardRefused": {
+        "other_changes": "There are changes of images, links or structure: discard them in the editor.",
+        "entry_initial_draft": "This entry was never on the site: delete it in its editor instead of discarding."
+      },
+      "reviewLoading": "Checking what goes to the site…",
+      "reviewFailed": "Could not check what goes to the site. Saving waits until the check succeeds.",
+      "reviewRetry": "Retry",
+      "reviewChanged": "Something changed while you were reviewing: it was not saved to the site. Check and confirm again.",
+      "restoreTitle": "Restore · {name}",
+      "restoreText": "The version goes back into the drafts of its languages. Nothing goes live until they are saved to the site.",
       "restoreChoose": "Published versions",
       "noRevisions": "No published versions yet.",
-      "restoreReplaces": "Replace the current draft of this language",
+      "restoreReplaces": "Replace unpublished changes: {languages}",
       "restoreToDraft": "Restore to draft",
-      "restored": "Restored into the draft. Check and publish when ready.",
+      "restored": "Restored into the drafts. Check and save them to the site when ready.",
       "unsavedFirst": "Some texts of this document are not saved. Save or retry them first.",
       "file": {
         "export": "Export",
@@ -697,17 +751,15 @@
         "fileTooLarge": "The file is over 10 MB: export fewer texts at a time.",
         "noRows": "No rows to import",
         "overwrite": "Overwrite existing translations ({count})",
-        "reviewNote": "Import checks every row again: what changed since this check is not overwritten. Texts go into drafts; nothing is published.",
         "applying": "Importing · batch {batch} of {batches} · {done} of {total} rows",
         "stopped": "The import stopped: {reason}. The rows imported before are kept.",
         "show": "Show",
         "showProblems": "Problems",
         "showAll": "All rows",
-        "completeNote": "Imported into drafts. Review and publish them from “Review changes”.",
+        "completeNote": "Imported into drafts. Check and save them with “Save changes to site”.",
         "downloadReport": "Download report",
-        "importRows": "Import {count}",
         "status": {
-          "ready": "Ready",
+          "ready": "Ready to import: {texts} texts in {documents} documents. “Import into drafts” publishes nothing; “Import and save to the site” also saves the {site} documents marked “To the site”. Rows are checked again before import: anything that changed since is not overwritten.",
           "exists": "Translation exists",
           "already_applied": "Already the same",
           "empty": "Empty",
@@ -719,7 +771,7 @@
           "duplicate": "Repeated",
           "schema": "Schema not current",
           "file": "File problem",
-          "applied": "Imported",
+          "applied": "Imported into the draft",
           "conflict": "Conflict",
           "skipped": "Skipped",
           "failed": "Failed",
@@ -728,7 +780,8 @@
           "replace": "Replaces existing",
           "existsSkipped": "Exists: skipped",
           "kind_changed": "Field type changed",
-          "unconfirmed": "Not confirmed"
+          "unconfirmed": "Unknown (no answer)",
+          "published": "Imported and published"
         },
         "reason": {
           "changed": "the translation changed after Review",
@@ -816,51 +869,118 @@
           }
         },
         "imported": "Imported into drafts: {count} ({name}).",
-        "importedNone": "Nothing changed: the file has the same texts ({name})."
+        "importedNone": "Nothing changed: the file has the same texts ({name}).",
+        "site": {
+          "checking": "Checking what can be saved to the site…",
+          "failed": "Could not check what can be saved to the site. You can still import into drafts.",
+          "summary": "To the site: {site} · To the draft: {draft} · Unchanged: {unchanged} (documents)",
+          "shared": "Drafts of other languages or other people in these documents go to the site with them.",
+          "documents": "Documents ({count})",
+          "plan": {
+            "site": "To the site",
+            "draft": "To the draft",
+            "unchanged": "Unchanged"
+          },
+          "reason": {
+            "no_preview": "not checked",
+            "not_found": "no longer exists",
+            "not_live": "the entry is not on the site",
+            "open_in_editor": "open in the editor",
+            "schema": "the schema is not current",
+            "other_changes": "has changes other than texts",
+            "new_gaps": "would add untranslated texts",
+            "gaps_unknown": "too many untranslated texts to check"
+          },
+          "importDrafts": "Import into drafts",
+          "importSite": "Import and save to the site",
+          "notReadyHint": "Available once the check of what can be saved to the site succeeds and at least one document can go.",
+          "result": "Documents: saved to the site {published} · in drafts {draft} · unchanged {unchanged}",
+          "kept": {
+            "changed": "changed since Review: imported into the draft only",
+            "partial": "not every text was imported as reviewed: kept in the draft",
+            "nothing_written": "the file changed nothing: not published",
+            "incomplete": "would add untranslated texts: kept in the draft",
+            "other_changes": "has changes other than texts: kept in the draft",
+            "open_in_editor": "open in the editor",
+            "entry_off_site": "the entry is not on the site: kept in the draft",
+            "schema": "the schema is not current",
+            "not_found": "no longer exists",
+            "version_conflict": "this publication was confirmed with other changes",
+            "invalid_version": "invalid publication",
+            "slug_required": "the entry needs an address: kept in the draft",
+            "slug_conflict": "the address is taken by another entry: kept in the draft",
+            "lock_lost": "the editing session ended",
+            "no_original": "the original of the entry is needed first",
+            "no_draft": "nothing to publish",
+            "entry_initial_draft": "the entry is not on the site yet: kept in the draft",
+            "other": "kept in the draft"
+          },
+          "ready": "Ready to import: {texts} texts in {documents} documents. “Import into drafts” publishes nothing; “Import and save to the site” also saves the {site} documents marked “To the site”. Rows are checked again before import: anything that changed since is not overwritten.",
+          "readyDrafts": "Ready to import: {texts} texts in {documents} documents. They go into drafts; nothing is published. Rows are checked again before import: anything that changed since is not overwritten.",
+          "resultUnknown": "unknown (no answer) {count}",
+          "keptList": "Not on the site ({count})"
+        },
+        "importedPublished": "Imported: {count} ({name}). Documents saved to the site: {published}."
       },
       "schemaBlocked": "Site texts and collections are shown only when the schema of this build is current in the database. It is not, and the server has no secret key to update it. Pages work as usual.",
       "schemaBlockedStale": "A newer version of the site holds the schema. Reload the page to see site texts and collections.",
       "leaveUnsaved": "Some texts are not saved (failed or in conflict). Leave this page anyway?",
       "refreshFailed": "Done, but the screen could not reload. Reload the page to see the current state.",
       "openEditor": "Open editor",
-      "publishNone": "Publish",
-      "blockedReasons": {
-        "entry_off_site": "Unpublished entry",
-        "other_changes": "Contains other changes",
-        "open_in_editor": "Open in editor now",
-        "schema": "Site schema not updated",
-        "permission": "Needs an owner or admin"
-      },
       "history": "History",
       "editModeHint": "Edit on the page; the version history is there too",
-      "reviewChanges": "Review changes ({count})",
-      "reviewChangesNone": "Review changes",
-      "unpublishedTitle": "Unpublished changes",
-      "unpublishedSummary": "{language} · {count} documents",
-      "tabs": "Unpublished documents",
-      "tabReady": "Ready to publish ({count})",
-      "tabBlocked": "Requires editor ({count})",
-      "blockedNote": "These documents have changes that cannot be published here. Review and publish them in their own editor.",
-      "selectAll": "Select all",
-      "selectedCount": "Selected: {count} of {total}",
       "translatedTip": "{translated} of {total} translated",
       "collapseGroup": "Show or hide {name}",
-      "status": {
-        "published": "Published",
-        "draft": "Draft saved",
+      "tooLongNotSaved": "Not saved: the text is too long. Shorten it to {max} characters.",
+      "itemStatus": {
+        "live": "On the site",
+        "changes": "Unpublished changes",
+        "offSite": "Not on the site",
         "saving": "Saving…",
         "error": "Not saved",
-        "conflict": "Conflict",
-        "unpublished": "Unpublished",
-        "untranslated": "Not translated"
+        "conflict": "Conflict of changes"
       },
-      "statusHint": {
-        "published": "This language has no unpublished changes.",
-        "draft": "Changes are saved as a draft. They appear on the site after you publish them.",
-        "unpublished": "The entry is not on the site. Publish it in its editor.",
-        "untranslated": "This language has no translation yet: the site shows the original."
+      "itemStatusHint": {
+        "live": "No unpublished changes in any language.",
+        "changes": "Changes in: {languages}. They go on the site together, once saved to the site.",
+        "offSite": "The entry is not on the site. Its changes are kept in the draft; publish it in its editor.",
+        "changesAwaiting": "Changes in: {languages}. Saved as a draft; an owner or admin saves them to the site."
       },
-      "tooLongNotSaved": "Not saved: the text is too long. Shorten it to {max} characters."
+      "save": {
+        "others": "Some of these are other people’s changes: they go too.",
+        "all": "Save changes to site ({count})",
+        "allNone": "Save changes to site",
+        "allTitle": "Save changes to site",
+        "allConfirm": "Save to site ({count})",
+        "allConfirmPending": "Save to site",
+        "nothingReady": "Nothing can be saved to the site now.",
+        "stay": "Unavailable to save: {count}",
+        "translate": "Translate",
+        "saved": "Documents saved to the site: {count}.",
+        "savedSkipped": "Documents saved to the site: {count}. Not saved: {skipped}.",
+        "notSaved": "Not saved: {count}.",
+        "unknown": "Result unknown (the answer did not arrive): {count}. The list below is checked again.",
+        "short": {
+          "not_found": "No longer exists",
+          "no_draft": "No changes any more",
+          "not_live": "Not on the site",
+          "open_in_editor": "Open in the editor",
+          "openBy": "Open in the editor by {name}",
+          "schema": "Schema not up to date",
+          "other_changes": "Other changes",
+          "incomplete": "Adds untranslated texts"
+        },
+        "savedChanged": "Documents saved to the site: {count}. Changed while you were reviewing — need a new confirmation: {changed}.",
+        "languageShort": "{language} ({count})",
+        "stats": {
+          "documents": "Documents",
+          "changes": "Changed fields",
+          "languages": "Languages"
+        }
+      },
+      "autosaveHintEditor": "Changes are saved as drafts automatically. An owner or admin saves them to the site.",
+      "autosaveHintOffSite": "Changes are saved as drafts automatically. This entry is not on the site: they appear there once the entry is published in its editor.",
+      "restoreCurrent": "On the site now: {version}"
     },
     "submissions": {
       "title": "Submissions",
@@ -1062,6 +1182,10 @@
         },
         "analyticsOn": "Statistics collection turned on",
         "analyticsOff": "Statistics collection turned off"
+      },
+      "source": {
+        "csv": "from a CSV import",
+        "texts": "from Texts"
       }
     },
     "pages": {

@@ -6,6 +6,38 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
+-- 020-8: an item is published and restored whole, through cms_item_* (the
+-- per-language functions are gone). The marker is the one a client reads
+-- from the preview.
+create function pg_temp.item_marker(target jsonb, hash text default null)
+returns text
+language sql
+as $f$
+  select p.preview ->> 'marker' from public.cms_item_preview(jsonb_build_array(target), hash) p
+$f$;
+
+create function pg_temp.item_publish(target jsonb, lock_token uuid default null, hash text default null, source text default 'editor')
+returns table (status text, reason text)
+language sql
+as $f$
+  select r.status, r.reason
+    from public.cms_item_publish(
+      jsonb_build_array(jsonb_strip_nulls(jsonb_build_object(
+        'target', target, 'marker', pg_temp.item_marker(target, hash), 'versionId', gen_random_uuid(), 'lockToken', lock_token))),
+      hash, source) r
+$f$;
+
+create function pg_temp.item_restore(target jsonb, revision uuid, lock_token uuid default null, replace_drafts boolean default false, hash text default null)
+returns jsonb
+language sql
+as $f$
+  select public.cms_item_restore(target, revision, pg_temp.item_marker(target, hash), replace_drafts, hash, lock_token)
+$f$;
+
+grant execute on function pg_temp.item_marker(jsonb, text) to authenticated;
+grant execute on function pg_temp.item_publish(jsonb, uuid, text, text) to authenticated;
+grant execute on function pg_temp.item_restore(jsonb, uuid, uuid, boolean, text) to authenticated;
+
 select plan(61);
 
 -- Fixture, written as the migration owner -------------------------------------
@@ -142,7 +174,7 @@ select public.cms_page_save_draft('activity-fixture', 'en', '{"title": "First"}'
 
 select is(pg_temp.total(), 0, 'acquiring a lock and saving a draft log nothing');
 
-select public.cms_page_publish('activity-fixture', 'en', current_setting('cms_test.token')::uuid);
+select * from pg_temp.item_publish('{"page": "activity-fixture"}', current_setting('cms_test.token')::uuid);
 
 select is(pg_temp.events('publish', 'page'), 1, 'Publish writes one event');
 select results_eq(
@@ -157,22 +189,22 @@ select results_eq(
 );
 
 select set_config('cms_test.revision', (pg_temp.last_event()).revision_id::text, true);
-select public.cms_page_restore('activity-fixture', 'en', current_setting('cms_test.revision')::uuid, current_setting('cms_test.token')::uuid);
+select pg_temp.item_restore('{"page": "activity-fixture"}', current_setting('cms_test.revision')::uuid, current_setting('cms_test.token')::uuid);
 
 select results_eq(
-  $$ select e.action, e.revision_id::text, e.details from pg_temp.last_event() e $$,
-  $$ values ('restore', current_setting('cms_test.revision'), '{"replacedDraft": false}'::jsonb) $$,
+  $$ select e.action, e.revision_id::text, e.details -> 'replacedDraft' from pg_temp.last_event() e $$,
+  $$ values ('restore', current_setting('cms_test.revision'), 'false'::jsonb) $$,
   'Restore writes an event with the restored revision'
 );
 
 -- Restoring what is published leaves no draft (C-53): make one to replace.
 select public.cms_page_save_draft('activity-fixture', 'en', '{"title": "Second"}', current_setting('cms_test.token')::uuid);
-select public.cms_page_restore('activity-fixture', 'en', current_setting('cms_test.revision')::uuid, current_setting('cms_test.token')::uuid, true);
-select is((pg_temp.last_event()).details, '{"replacedDraft": true}'::jsonb, 'Restore over a draft says it replaced the draft');
+select pg_temp.item_restore('{"page": "activity-fixture"}', current_setting('cms_test.revision')::uuid, current_setting('cms_test.token')::uuid, true);
+select is((pg_temp.last_event()).details -> 'replacedDraft', 'true'::jsonb, 'Restore over a draft says it replaced the draft');
 
 select public.cms_page_save_draft('activity-fixture', 'en', '{"title": "Third"}', current_setting('cms_test.token')::uuid);
 select throws_ok(
-  $$ select public.cms_page_restore('activity-fixture', 'en', current_setting('cms_test.revision')::uuid, current_setting('cms_test.token')::uuid) $$,
+  $$ select pg_temp.item_restore('{"page": "activity-fixture"}', current_setting('cms_test.revision')::uuid, current_setting('cms_test.token')::uuid) $$,
   'CMSCF', null, 'Restore over a draft without confirmation still fails'
 );
 select is(pg_temp.events('restore', 'page'), 2, 'a failed Restore writes no event');
@@ -185,7 +217,7 @@ create trigger cms_test_fail_publish
 select pg_temp.as_user('00000000-0000-4000-8000-000000012001');
 
 select throws_ok(
-  $$ select public.cms_page_publish('activity-fixture', 'en', current_setting('cms_test.token')::uuid) $$,
+  $$ select * from pg_temp.item_publish('{"page": "activity-fixture"}', current_setting('cms_test.token')::uuid) $$,
   'P0001', 'publish interrupted by test', 'the test trigger interrupts Publish'
 );
 select is(pg_temp.events('publish', 'page'), 1, 'an interrupted Publish leaves no event');
@@ -200,7 +232,7 @@ select is((pg_temp.last_event()).details, null, 'the force unlock event carries 
 select public.cms_page_lock_force_unlock('activity-fixture');
 select is(pg_temp.events('force_unlock', 'page'), 1, 'Force unlock without a lock writes nothing');
 
--- "Publish translation" promotes through the same function: one event per page.
+-- Saving to the site from Texts goes through the same path: one event per page.
 select pg_temp.as_user('00000000-0000-4000-8000-000000012001');
 select set_config('cms_test.token_b', public.cms_page_lock_acquire('activity-second')::text, true);
 select public.cms_page_save_draft('activity-second', 'en', '{"title": "B"}', current_setting('cms_test.token_b')::uuid);
@@ -214,43 +246,24 @@ reset role;
 insert into public.cms_page_fields (page_id, address, kind)
   select p.id, 'title', 'text' from public.cms_pages p where p.key in ('activity-fixture', 'activity-second');
 
--- 010c-1: cms_language_publish is replaced by cms_texts_publish. The schema
--- row a write relies on, and the old result shape for the checks below.
+-- The schema row a write relies on (Texts publishes texts only, by its schema).
 reset role;
 insert into public.cms_schema (id, spec, hash, build_id, built_at)
   values (1, '{"types": {}, "texts": []}', repeat('a', 64), 'pgtap', now())
   on conflict (id) do update set spec = excluded.spec, hash = excluded.hash;
 
-create function pg_temp.publish(page_locale text, pages jsonb)
-returns table (published integer, skipped integer, skipped_keys text[])
-language sql
-as $f$
-  select count(*) filter (where r.status = 'published')::integer,
-         count(*) filter (where r.status = 'skipped')::integer,
-         coalesce(array_agg(r.target ->> 'page') filter (where r.status = 'skipped'), '{}')
-    from public.cms_texts_publish(
-      page_locale,
-      (select coalesce(jsonb_agg(jsonb_build_object('target', jsonb_build_object('page', p ->> 'key'), 'draftUpdatedAt', p -> 'draftUpdatedAt')), '[]')
-         from jsonb_array_elements(pages) p),
-      (select s.hash from public.cms_schema s)
-    ) r
-$f$;
-
-grant execute on function pg_temp.publish(text, jsonb) to authenticated;
-select set_config('cms_test.pages', (
-  select jsonb_agg(jsonb_build_object('key', p.key, 'draftUpdatedAt', d.updated_at))::text
-    from public.cms_page_draft d
-    join public.cms_pages p on p.id = d.page_id
-    where p.key in ('activity-fixture', 'activity-second') and d.locale = 'en'
-), true);
 select pg_temp.as_user('00000000-0000-4000-8000-000000012001');
 
 select results_eq(
-  $$ select published from pg_temp.publish('en', current_setting('cms_test.pages')::jsonb) $$,
+  $$ select count(*)::integer from (
+       select * from pg_temp.item_publish('{"page": "activity-fixture"}', null, repeat('a', 64), 'texts')
+       union all
+       select * from pg_temp.item_publish('{"page": "activity-second"}', null, repeat('a', 64), 'texts')
+     ) r where r.status = 'published' $$,
   $$ values (2) $$,
-  'Publish translation publishes both pages'
+  'Saving to the site from Texts publishes both pages'
 );
-select is(pg_temp.events('publish', 'page'), 3, 'Publish translation writes one publish event per page');
+select is(pg_temp.events('publish', 'page'), 3, 'one publish event per page');
 select is(
   (select count(*)::integer from public.cms_activity where action = 'publish' and revision_id is null),
   0,
@@ -314,6 +327,15 @@ select results_eq(
   $$ values ('add', 'uk', 'Ukrainian') $$,
   'Adding a language writes an event'
 );
+
+-- 020-2: a language goes live complete. These checks are about the events: the
+-- documents of the database the test runs on are left out of the check (in
+-- this transaction only, rolled back with it).
+reset role;
+delete from public.cms_page_fields;
+delete from public.cms_text_groups;
+update public.cms_entries set archived_at = now() where archived_at is null;
+select pg_temp.as_user('00000000-0000-4000-8000-000000012001');
 
 select public.cms_language_set_active('de', true);
 select is((pg_temp.last_event()).action, 'show', 'Showing a language writes an event');

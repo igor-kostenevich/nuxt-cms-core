@@ -285,22 +285,7 @@ describe('PagesRepository editing functions', () => {
     await expect(createPagesRepository().saveDraft('home', 'uk', {}, 'token')).resolves.toBeNull()
   })
 
-  it('publishes the saved draft without sending content', async () => {
-    response = { data: '2026-11-15T14:00:00+00:00', error: null }
-
-    await expect(createPagesRepository().publish('home', 'uk', 'token')).resolves.toBe('2026-11-15T14:00:00+00:00')
-    expect(argsOf('rpc')).toEqual([['cms_page_publish', { page_key: 'home', page_locale: 'uk', lock_token: 'token' }]])
-  })
-
-  it('restores without replacing a draft unless asked to', async () => {
-    response = { data: null, error: null }
-    const repository = createPagesRepository()
-
-    await repository.restore('home', 'uk', 'revision', 'token')
-    await repository.restore('home', 'uk', 'revision', 'token', { replaceDraft: true })
-
-    expect(argsOf('rpc').map(([, args]) => (args as { replace_draft: boolean }).replace_draft)).toEqual([false, true])
-  })
+  // Publish and Restore are per item since 020-1: items.repository (items-repository.test.ts).
 
   it('acquires, keeps, releases and force unlocks the Content Lock', async () => {
     response = { data: 'token', error: null }
@@ -317,42 +302,6 @@ describe('PagesRepository editing functions', () => {
       ['cms_page_lock_release', { page_key: 'home', lock_token: 'token' }],
       ['cms_page_lock_force_unlock', { page_key: 'home' }],
     ])
-  })
-
-  it('lists revisions of one page and locale, newest first, without content', async () => {
-    response = {
-      data: [{ id: 'r2', locale: 'uk', created_at: '2026-11-15T12:00:00+00:00', document: { page: { key: 'home' } } }],
-      error: null,
-    }
-
-    await expect(createPagesRepository().listRevisions('home', 'uk')).resolves.toEqual([
-      { id: 'r2', locale: 'uk', createdAt: '2026-11-15T12:00:00+00:00' },
-    ])
-    expect(calls.every(call => call.client === 'session')).toBe(true)
-    expect(argsOf('from')).toEqual([['cms_page_revisions']])
-    expect(argsOf('select')[0]?.[0]).not.toContain('content')
-    expect(argsOf('eq')).toEqual([['document.page.key', 'home'], ['locale', 'uk']])
-    expect(argsOf('order')).toEqual([['created_at', { ascending: false }]])
-  })
-
-  it('reads one revision only of the given page and locale, in the query itself', async () => {
-    const id = '00000000-0000-4000-8000-0000000000a1'
-    response = { data: { id, locale: 'uk', created_at: '2026-11-15T12:00:00+00:00', document: { page: { key: 'home' } } }, error: null }
-
-    await expect(createPagesRepository().getRevision(id, 'home', 'uk')).resolves.toEqual({
-      id, locale: 'uk', createdAt: '2026-11-15T12:00:00+00:00',
-    })
-    expect(argsOf('select')[0]?.[0]).toContain('document:cms_documents!inner(page:cms_pages!inner(key))')
-    expect(argsOf('eq')).toEqual([['id', id], ['document.page.key', 'home'], ['locale', 'uk']])
-  })
-
-  it('returns null for a revision that is gone or not this page\'s, and makes no request for a bad id', async () => {
-    response = { data: null, error: null }
-    await expect(createPagesRepository().getRevision('00000000-0000-4000-8000-0000000000a2', 'home', 'uk')).resolves.toBeNull()
-
-    calls.length = 0
-    await expect(createPagesRepository().getRevision('x),id.neq.(0', 'home', 'uk')).resolves.toBeNull()
-    expect(calls).toEqual([])
   })
 
   it('reads the lock holder without the token, and null when nobody holds it', async () => {
@@ -390,6 +339,6 @@ describe('PagesRepository editing functions', () => {
     ['42501', 'permission_denied'],
   ])('maps the function error %s to %s', async (code, expected) => {
     response = { data: null, error: postgrestError(code) }
-    expect((await rejection(createPagesRepository().publish('home', 'uk', 'token'))).code).toBe(expected)
+    expect((await rejection(createPagesRepository().saveDraft('home', 'uk', {}, 'token'))).code).toBe(expected)
   })
 })

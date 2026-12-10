@@ -1,8 +1,8 @@
 -- Addresses of entries (014, stage 2b): `npm run test:db`. One transaction, rolled back.
 --
 -- Languages: xa (the original), xb (active), xc (hidden). Every publish goes
--- the real way (lock, save, publish, release) as an admin; a refused one
--- rolls back as a whole. After every scenario the invariant holds: in every
+-- the real way (lock, save, publish the item, release) as an admin; a refused
+-- one rolls back as a whole and leaves its draft. After every scenario the invariant holds: in every
 -- (type, language) an effective slug leads to one entry.
 
 begin;
@@ -32,6 +32,13 @@ values
   ('xb', 'Live', 'Live', false, true, 1),
   ('xc', 'Hidden', 'Hidden', false, false, 2);
 
+-- The schema the item RPCs read; `route` is switched on for the required
+-- address only (section 6).
+insert into public.cms_schema (id, spec, hash, build_id, built_at)
+  values (1, '{"types": {"post": {"route": false, "fields": {}}, "other": {"route": false, "fields": {}}}, "texts": []}',
+          repeat('a', 64), 'pgtap', now())
+  on conflict (id) do update set spec = excluded.spec, hash = excluded.hash;
+
 -- P1…P9 posts, O1 of another type.
 insert into public.cms_entries (id, type) values
   ('00000000-0000-4000-8000-000000001701', 'post'),
@@ -52,19 +59,40 @@ as $$
   select set_config('request.jwt.claims', json_build_object('sub', user_id, 'role', 'authenticated')::text, true);
 $$;
 
--- Publishes a content the real way; 'ok' or the SQLSTATE of the refusal.
-create function pg_temp.pub(entry text, locale text, content jsonb, require_slug boolean default false, entry_type text default 'post')
+-- Publish and restore go through the item RPCs (the per-language ones are gone
+-- since 020-8), each with a fresh marker.
+create function pg_temp.item_marker(target jsonb) returns text language sql as $f$
+  select p.preview ->> 'marker' from public.cms_item_preview(jsonb_build_array(target), repeat('a', 64)) p $f$;
+create function pg_temp.item_publish(target jsonb, lock_token uuid default null)
+returns text language sql as $f$
+  select r.status || ':' || coalesce(r.reason, '') from public.cms_item_publish(
+    jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('target', target, 'marker', pg_temp.item_marker(target),
+                                                           'versionId', gen_random_uuid(), 'lockToken', lock_token))),
+    repeat('a', 64), 'editor') r $f$;
+
+-- Saves a content the real way and publishes the entry: 'ok', the reason of a
+-- refusal (slug_conflict, slug_required) or the SQLSTATE of an error. An entry
+-- goes on the site first only translated into every active language (020-2):
+-- an original without xb content gets an xb title too — a translation without
+-- an own address, so in xb the entry is reached by the fallback as before.
+create function pg_temp.pub(entry text, locale text, content jsonb, entry_type text default 'post')
 returns text
 language plpgsql
 as $$
 declare
   token uuid;
+  result text;
 begin
   token := public.cms_entry_lock_acquire(entry_type, entry::uuid);
   perform public.cms_entry_save_draft(entry_type, entry::uuid, locale, content, token);
-  perform public.cms_entry_publish(entry_type, entry::uuid, locale, token, require_slug);
+  if locale = 'xa' and content ? 'title'
+     and not exists (select 1 from public.cms_entry_locale_states(entry_type, entry::uuid) st
+                       where st.locale = 'xb' and (st.has_draft or st.published_at is not null)) then
+    perform public.cms_entry_save_draft(entry_type, entry::uuid, 'xb', jsonb_build_object('title', content ->> 'title'), token);
+  end if;
+  result := pg_temp.item_publish(jsonb_build_object('entry', entry, 'type', entry_type), token);
   perform public.cms_entry_lock_release(entry_type, entry::uuid, token);
-  return 'ok';
+  return case when result = 'published:' then 'ok' else split_part(result, ':', 2) end;
 exception when others then
   return sqlstate;
 end;
@@ -98,7 +126,9 @@ as $$
   ) d
 $$;
 
-grant execute on function pg_temp.pub(text, text, jsonb, boolean, text) to authenticated;
+grant execute on function pg_temp.item_marker(jsonb) to authenticated;
+grant execute on function pg_temp.item_publish(jsonb, uuid) to authenticated;
+grant execute on function pg_temp.pub(text, text, jsonb, text) to authenticated;
 grant execute on function pg_temp.eff(text, text) to authenticated;
 
 select pg_temp.act('00000000-0000-4000-8000-0000000017a1');
@@ -121,7 +151,7 @@ select is(
   array['kava', 'kava', 'kava'],
   'the address of the original is the address in every language'
 );
-select is(pg_temp.pub('00000000-0000-4000-8000-000000001702', 'xa', '{"title": "Also kava", "slug": "kava"}'), 'CMSSL', 'P2 cannot take kava in the original');
+select is(pg_temp.pub('00000000-0000-4000-8000-000000001702', 'xa', '{"title": "Also kava", "slug": "kava"}'), 'slug_conflict', 'P2 cannot take kava in the original');
 
 reset role;
 
@@ -137,12 +167,12 @@ select is(
 select pg_temp.act('00000000-0000-4000-8000-0000000017a1');
 set local role authenticated;
 
-select is(pg_temp.pub('00000000-0000-4000-8000-0000000017f1', 'xa', '{"title": "Other kava", "slug": "kava"}', false, 'other'), 'ok', 'another type may use kava');
+select is(pg_temp.pub('00000000-0000-4000-8000-0000000017f1', 'xa', '{"title": "Other kava", "slug": "kava"}', 'other'), 'ok', 'another type may use kava');
 select is(pg_temp.pub('00000000-0000-4000-8000-000000001702', 'xa', '{"title": "Chai", "slug": "chai"}'), 'ok', 'P2 takes chai');
 
 -- 3. Translations and the fallback ----------------------------------------------------
 
-select is(pg_temp.pub('00000000-0000-4000-8000-000000001702', 'xb', '{"title": "Kava xb", "slug": "kava"}'), 'CMSSL',
+select is(pg_temp.pub('00000000-0000-4000-8000-000000001702', 'xb', '{"title": "Kava xb", "slug": "kava"}'), 'slug_conflict',
   'a translation cannot take an address another entry has there by fallback');
 select is(pg_temp.pub('00000000-0000-4000-8000-000000001701', 'xb', '{"title": "Kava xb", "slug": "kava-xb"}'), 'ok', 'P1 gets its own xb address');
 select is(pg_temp.pub('00000000-0000-4000-8000-000000001702', 'xb', '{"title": "Kava xb", "slug": "kava"}'), 'ok', 'now kava in xb is free for P2');
@@ -152,16 +182,16 @@ select is(
   'P2: its own address in xb, the original elsewhere'
 );
 select is(pg_temp.pub('00000000-0000-4000-8000-000000001702', 'xc', '{"title": "Zelenyi", "slug": "zelenyi"}'), 'ok', 'P2 gets an address in the hidden language');
-select is(pg_temp.pub('00000000-0000-4000-8000-000000001703', 'xa', '{"title": "Green", "slug": "zelenyi"}'), 'CMSSL',
+select is(pg_temp.pub('00000000-0000-4000-8000-000000001703', 'xa', '{"title": "Green", "slug": "zelenyi"}'), 'slug_conflict',
   'the original of P3 would collide in the hidden language: refused');
-select is(pg_temp.pub('00000000-0000-4000-8000-000000001701', 'xa', '{"title": "Kava", "slug": "chai"}'), 'CMSSL', 'P1 cannot move onto chai');
+select is(pg_temp.pub('00000000-0000-4000-8000-000000001701', 'xa', '{"title": "Kava", "slug": "chai"}'), 'slug_conflict', 'P1 cannot move onto chai');
 select is(pg_temp.pub('00000000-0000-4000-8000-000000001701', 'xa', '{"title": "Kava", "slug": "kava-new"}'), 'ok', 'P1 moves its original to kava-new');
 select is(
   array[pg_temp.eff('00000000-0000-4000-8000-000000001701', 'xa'), pg_temp.eff('00000000-0000-4000-8000-000000001701', 'xb'), pg_temp.eff('00000000-0000-4000-8000-000000001701', 'xc')],
   array['kava-new', 'kava-xb', 'kava-new'],
   'moving the original moves the languages without an own address only'
 );
-select is(pg_temp.pub('00000000-0000-4000-8000-000000001703', 'xa', '{"title": "Kava again", "slug": "kava"}'), 'CMSSL',
+select is(pg_temp.pub('00000000-0000-4000-8000-000000001703', 'xa', '{"title": "Kava again", "slug": "kava"}'), 'slug_conflict',
   'kava is free in xa, but in xb it is P2''s own: P3 by fallback would collide');
 select is(pg_temp.pub('00000000-0000-4000-8000-000000001701', 'xb', '{"title": "Kava xb"}'), 'ok', 'P1 drops its own xb address');
 select is(pg_temp.eff('00000000-0000-4000-8000-000000001701', 'xb'), 'kava-new', 'and falls back to the original there');
@@ -176,7 +206,7 @@ update public.cms_entries set archived_at = now() where id = '00000000-0000-4000
 select pg_temp.act('00000000-0000-4000-8000-0000000017a1');
 set local role authenticated;
 
-select is(pg_temp.pub('00000000-0000-4000-8000-000000001704', 'xa', '{"title": "Chai 2", "slug": "chai"}'), 'CMSSL', 'an archived entry keeps its address');
+select is(pg_temp.pub('00000000-0000-4000-8000-000000001704', 'xa', '{"title": "Chai 2", "slug": "chai"}'), 'slug_conflict', 'an archived entry keeps its address');
 select results_eq(
   $$ select status, holder_title, holder_archived from public.cms_entry_slug_check('post', null, 'xa', 'chai') $$,
   $$ values ('taken'::text, 'Chai'::text, true) $$,
@@ -207,13 +237,13 @@ select pg_temp.act('00000000-0000-4000-8000-0000000017a1');
 set local role authenticated;
 
 select lives_ok(
-  format($$ select public.cms_entry_restore('post', '00000000-0000-4000-8000-000000001705', 'xa', %L, %L, true) $$,
+  format($$ select public.cms_item_restore('{"entry": "00000000-0000-4000-8000-000000001705", "type": "post"}', %L, pg_temp.item_marker('{"entry": "00000000-0000-4000-8000-000000001705", "type": "post"}'), true, repeat('a', 64), %L) $$,
          current_setting('t.revision'), current_setting('t.token')),
   'the revision with the old address restores into the draft'
 );
-select throws_ok(
-  format($$ select public.cms_entry_publish('post', '00000000-0000-4000-8000-000000001705', 'xa', %L) $$, current_setting('t.token')),
-  'CMSSL', null,
+select is(
+  pg_temp.item_publish('{"entry": "00000000-0000-4000-8000-000000001705", "type": "post"}', current_setting('t.token')::uuid),
+  'skipped:slug_conflict',
   'publishing it is refused: the address is someone else''s now'
 );
 select is(pg_temp.eff('00000000-0000-4000-8000-000000001705', 'xa'), 'tea-2', 'P5 keeps its current address');
@@ -224,9 +254,20 @@ select lives_ok(
 
 -- 6. A required address, and removing one --------------------------------------------------
 
-select is(pg_temp.pub('00000000-0000-4000-8000-000000001707', 'xa', '{"title": "No address"}', true), '23514', 'a type with a route needs an address');
-select is(pg_temp.pub('00000000-0000-4000-8000-000000001707', 'xa', '{"title": "Kofe", "slug": "kofe"}', true), 'ok', 'with one it publishes');
-select is(pg_temp.pub('00000000-0000-4000-8000-000000001707', 'xb', '{"title": "Kofe xb"}', true), 'ok', 'a translation is addressed through the fallback');
+reset role;
+update public.cms_schema set spec = jsonb_set(spec, '{types,post,route}', 'true') where id = 1;
+select pg_temp.act('00000000-0000-4000-8000-0000000017a1');
+set local role authenticated;
+
+select is(pg_temp.pub('00000000-0000-4000-8000-000000001707', 'xa', '{"title": "No address"}'), 'slug_required', 'a type with a route needs an address');
+select is(pg_temp.pub('00000000-0000-4000-8000-000000001707', 'xa', '{"title": "Kofe", "slug": "kofe"}'), 'ok', 'with one it publishes');
+select is(pg_temp.pub('00000000-0000-4000-8000-000000001707', 'xb', '{"title": "Kofe xb"}'), 'ok', 'a translation is addressed through the fallback');
+
+reset role;
+update public.cms_schema set spec = jsonb_set(spec, '{types,post,route}', 'false') where id = 1;
+select pg_temp.act('00000000-0000-4000-8000-0000000017a1');
+set local role authenticated;
+
 select is(pg_temp.pub('00000000-0000-4000-8000-000000001707', 'xa', '{"title": "Kofe"}'), 'ok', 'without the requirement the address can be removed');
 select is(pg_temp.eff('00000000-0000-4000-8000-000000001707', 'xa'), null, 'P7 has no address any more');
 select is(pg_temp.pub('00000000-0000-4000-8000-000000001704', 'xa', '{"title": "Kofe 2", "slug": "kofe"}'), 'ok', 'the removed address is free');

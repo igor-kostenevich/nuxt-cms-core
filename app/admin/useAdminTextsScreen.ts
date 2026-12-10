@@ -1,9 +1,19 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch, type Ref } from 'vue'
 import { createFieldDiscoveryRepository, type CmsTypeFieldPattern } from '../data/repositories/field-discovery.repository'
+import { CmsDataError } from '../data/errors'
+import { createReviewPreviews } from './review-previews'
+import {
+  createItemsRepository,
+  itemRefusalOf,
+  type CmsItemDraft,
+  type CmsItemPreview,
+  type CmsItemPublishInterruption,
+  type CmsItemVersion,
+  type CmsItemTarget,
+} from '../data/repositories/items.repository'
 import {
   createTextsDocumentsRepository,
   type CmsTextsActionResult,
-  type CmsTextsDraft,
   type CmsTextsTarget,
   type CmsTextValue,
 } from '../data/repositories/texts-documents.repository'
@@ -19,7 +29,7 @@ import { createTextsRepository, type RegisteredPage } from '../data/repositories
 import { cmsSchemaHash, ensureCmsSchema, type AdminSchemaStatus } from './schema-sync'
 import { createTextsAutosave } from './texts-autosave'
 import { hasText, originalOf } from './texts-rows'
-import { exceedsLimit } from './texts-status'
+import { exceedsLimit, itemTargetKey } from './texts-status'
 
 /**
  * Data of the Texts screen (010c-3): counters, one open document, the entries
@@ -42,13 +52,9 @@ export interface TextContext {
   schemaHash: string | null
 }
 
-export function targetKey(target: CmsTextsTarget): string {
-  return 'page' in target ? `page:${target.page}` : 'texts' in target ? `texts:${target.texts}` : `entry:${target.type}:${target.entry}`
-}
-
 /** The key of a text in autosave: language, document, address. */
 export function textKey(locale: string, target: CmsTextsTarget, address: string): string {
-  return `${locale}|${targetKey(target)}|${address}`
+  return `${locale}|${itemTargetKey(target)}|${address}`
 }
 
 const ENTRIES_PAGE = 50
@@ -73,6 +79,7 @@ export function useAdminTextsScreen(options: {
   const { locale, defaultLocale } = options
   const screen = createTextsScreenRepository()
   const documents = createTextsDocumentsRepository()
+  const items = createItemsRepository()
   const registry = createTextsRepository()
   const discovery = createFieldDiscoveryRepository()
 
@@ -289,7 +296,7 @@ export function useAdminTextsScreen(options: {
         document.value = read
         loaded.value = { target, locale: requestLocale }
         // Saved texts show the server's values again; pending ones stay.
-        autosave.forgetSaved(`${requestLocale}|${targetKey(target)}|`)
+        autosave.forgetSaved(`${requestLocale}|${itemTargetKey(target)}|`)
         return
       }
     } catch (cause) {
@@ -330,7 +337,7 @@ export function useAdminTextsScreen(options: {
         return { conflict: true }
       }
 
-      draftTimes.set(`${context.locale}|${targetKey(context.target)}`, result.updatedAt)
+      draftTimes.set(`${context.locale}|${itemTargetKey(context.target)}`, result.updatedAt)
       return { ok: true }
     },
     async read(context) {
@@ -345,7 +352,7 @@ export function useAdminTextsScreen(options: {
       const current = document.value
       const shown = loaded.value
 
-      if (current && shown && targetKey(shown.target) === targetKey(context.target) && context.locale === shown.locale) {
+      if (current && shown && itemTargetKey(shown.target) === itemTargetKey(context.target) && context.locale === shown.locale) {
         const units = current.units.map((unit) => {
           if (unit.address !== context.address) {
             return unit
@@ -357,7 +364,7 @@ export function useAdminTextsScreen(options: {
         })
 
         // The draft this write left: Discard and Restore follow it.
-        const draftUpdatedAt = draftTimes.get(`${context.locale}|${targetKey(context.target)}`)
+        const draftUpdatedAt = draftTimes.get(`${context.locale}|${itemTargetKey(context.target)}`)
         document.value = { ...current, units, draftUpdatedAt: draftUpdatedAt === undefined ? current.draftUpdatedAt : draftUpdatedAt }
       }
 
@@ -438,7 +445,7 @@ export function useAdminTextsScreen(options: {
       return 'saved'
     }
 
-    const prefix = `${shown.locale}|${targetKey(shown.target)}|`
+    const prefix = `${shown.locale}|${itemTargetKey(shown.target)}|`
     let state: 'saved' | 'saving' | 'error' | 'conflict' = 'saved'
 
     for (const [key, current] of autosave.states) {
@@ -488,7 +495,7 @@ export function useAdminTextsScreen(options: {
       return false
     }
 
-    const prefix = `${shown.locale}|${targetKey(shown.target)}|`
+    const prefix = `${shown.locale}|${itemTargetKey(shown.target)}|`
     return [...autosave.states].some(([key, current]) => key.startsWith(prefix) && current.status === 'error' && !tooLongKeys.value.has(key))
   })
 
@@ -629,24 +636,29 @@ export function useAdminTextsScreen(options: {
     searchTimer = setTimeout(() => void runSearch(false), SEARCH_DEBOUNCE_MS)
   })
 
-  // ── Publish ──────────────────────────────────────────────────────────
-  const drafts = shallowRef<CmsTextsDraft[]>([])
+  // ── Save to site (020-3) ─────────────────────────────────────────────
   /**
-   * Whether `drafts` is the answer for this language: `loading` until the
-   * first one (and after a language switch), `error` when the last read
-   * failed. "Review changes (N)" shows N only when `ready`.
+   * Every item with unpublished changes, in any language (020-3): an item goes
+   * on the site whole, so the list does not depend on the language shown, the
+   * search or the open group.
+   */
+  const drafts = shallowRef<CmsItemDraft[]>([])
+  /**
+   * Whether `drafts` is the latest answer: `loading` until the first one,
+   * `error` when the last read failed. "Save changes to site (N)" shows N only
+   * when `ready`.
    */
   const draftsStatus = ref<'loading' | 'ready' | 'error'>('loading')
   let draftsTimer: ReturnType<typeof setTimeout> | null = null
 
   let draftsRun = 0
 
-  /** The drafts of the language; an older answer than the last request is dropped (a language switch, a save). */
+  /** The items with drafts; an older answer than the last request is dropped (a save, a publication). */
   async function loadDrafts() {
     const run = ++draftsRun
 
     try {
-      const list = await documents.drafts(locale.value, schemaHash.value ?? cmsSchemaHash)
+      const list = await items.drafts()
 
       if (run === draftsRun) {
         drafts.value = list
@@ -661,7 +673,7 @@ export function useAdminTextsScreen(options: {
     }
   }
 
-  /** "Publish changes (N)" follows the saves, a moment later. */
+  /** "Save changes to site (N)" follows the saves, a moment later. */
   function refreshDraftsSoon() {
     if (draftsTimer) {
       clearTimeout(draftsTimer)
@@ -673,7 +685,13 @@ export function useAdminTextsScreen(options: {
     }, 1000)
   }
 
-  /** Every text saved first; the keys of texts that are not (Publish stops). */
+  /** The item in the list of changes, or null (no draft in any language, or the list is not known). */
+  function draftOf(target: CmsTextsTarget): CmsItemDraft | null {
+    const key = itemTargetKey(target)
+    return drafts.value.find(draft => itemTargetKey(draft.target) === key) ?? null
+  }
+
+  /** Every text saved first; the keys of texts that are not (a publication stops). */
   async function settle(): Promise<string[]> {
     const unsaved = await autosave.settle()
     await loadDrafts()
@@ -689,23 +707,77 @@ export function useAdminTextsScreen(options: {
     refreshFailed.value = settled.some(result => result.status === 'rejected')
   }
 
-  async function publish(chosen: CmsTextsDraft[]): Promise<CmsTextsActionResult[]> {
-    let results: CmsTextsActionResult[]
+  /**
+   * What a publication of each item would do (020-1): its drafts of every
+   * language go with it. The markers of these previews are the only ones a
+   * publication sends (C-7, `review-previews.ts`): the review of every item
+   * with changes (`review`), the only way to the site from Texts.
+   */
+  const review = createReviewPreviews<CmsTextsTarget, CmsItemPreview>({
+    load: targets => items.preview(targets, cmsSchemaHash),
+    key: itemTargetKey,
+    targetOf: preview => preview.target,
+    markerOf: preview => preview.marker,
+  })
 
-    try {
-      results = await documents.publish(
-        locale.value,
-        chosen.map(draft => ({ target: draft.target, draftUpdatedAt: draft.draftUpdatedAt })),
-        cmsSchemaHash,
-      )
-    } catch (cause) {
-      // The answer may be lost after the publication went through: look again.
-      await refreshAfterWrite()
-      throw cause
+  /** Reads the previews of every item with changes (all of them, in batches). Errors stay in `review.status`. */
+  function previewAll(): Promise<void> {
+    return review.load(drafts.value.map(draft => draft.target))
+  }
+
+  /**
+   * The open document as the server has it, once its texts are saved: the
+   * marker a Discard or Restore confirms with and the languages it would
+   * replace (020-1).
+   */
+  async function previewOpenItem(): Promise<CmsItemPreview | null> {
+    const shown = loaded.value
+
+    if (!shown) {
+      return null
     }
 
+    await settleDocument(shown.target, shown.locale)
+    const [preview] = await items.preview([shown.target], cmsSchemaHash)
+    return preview ?? null
+  }
+
+  /**
+   * Saves the items on the site, each whole (020-1), confirmed only with the
+   * markers of the previews the person saw in that review (`confirmed`):
+   * never with markers read now. Without a loaded preview of every item
+   * nothing is sent (`changed`). Texts publishes texts only: an item with
+   * other changes is refused. The previews are spent after it: an item
+   * refused as changed needs a new preview and a new confirmation. A
+   * publication cut short (`interrupted`) keeps the results of what went.
+   */
+  async function publishWith(targets: CmsTextsTarget[]): Promise<{ results: CmsTextsActionResult[], interrupted: CmsItemPublishInterruption | null }> {
+    const confirmed = review.confirmed(targets)
+
+    if (!confirmed) {
+      throw new CmsDataError('changed', 'The review has no confirmed preview of every item')
+    }
+
+    // The previews this publication spends: a review opened since keeps its own.
+    const since = review.generation()
+    const { results, interrupted } = await items.publish(
+      confirmed.map(entry => ({ target: entry.target as CmsItemTarget, marker: entry.marker, versionId: crypto.randomUUID() })),
+      cmsSchemaHash,
+      'texts',
+    )
+
+    // Spent either way; after a lost answer the list of items says what is left.
+    review.spend(since)
     await refreshAfterWrite()
-    return results
+
+    return {
+      results: results.map(result => ({
+        target: result.target,
+        status: result.status === 'skipped' ? 'skipped' as const : 'published' as const,
+        reason: result.reason,
+      })),
+      interrupted,
+    }
   }
 
   // ── Discard and Restore ──────────────────────────────────────────────
@@ -723,7 +795,7 @@ export function useAdminTextsScreen(options: {
    */
   async function settleDocument(target: CmsTextsTarget, language: string) {
     const unsaved = await autosave.settle()
-    const prefix = `${language}|${targetKey(target)}|`
+    const prefix = `${language}|${itemTargetKey(target)}|`
 
     if (unsaved.some(key => key.startsWith(prefix))) {
       throw new UnsavedTexts()
@@ -731,11 +803,12 @@ export function useAdminTextsScreen(options: {
   }
 
   /**
-   * Discards the draft of the open document in this language (C-119: only a
-   * draft that changed texts only; the server checks it and says why not).
-   * Every text is saved first, so the draft discarded is the one on screen.
+   * Discards the drafts of the open document in every language (020-1: an
+   * item is discarded whole; only drafts that changed texts, the server checks
+   * it and says why not), confirmed with the marker of the preview the
+   * question showed (`previewOpenItem`).
    */
-  async function discardOpen(): Promise<CmsTextsActionResult | null> {
+  async function discardOpen(marker: string): Promise<CmsTextsActionResult | null> {
     const shown = loaded.value
 
     if (!shown || documentLoading.value) {
@@ -747,20 +820,20 @@ export function useAdminTextsScreen(options: {
 
     try {
       await settleDocument(target, language)
-      // The draft as it is now: its time is the marker the server checks.
-      await reloadDocument()
-      const current = document.value
 
-      if (!current?.draftUpdatedAt || !loaded.value || targetKey(loaded.value.target) !== targetKey(target) || loaded.value.locale !== language) {
-        return null
+      try {
+        // Anything written since the question (another person, a late save) refuses it: `changed`.
+        await items.discard(target, marker, { schemaHash: cmsSchemaHash, source: 'texts' })
+        return { target, status: 'discarded', reason: null }
+      } catch (cause) {
+        const reason = itemRefusalOf(cause)
+
+        if (reason) {
+          return { target, status: 'skipped', reason }
+        }
+
+        throw cause
       }
-
-      const [result] = await documents.discard(
-        language,
-        [{ target, draftUpdatedAt: current.draftUpdatedAt }],
-        cmsSchemaHash,
-      )
-      return result ?? null
     } finally {
       await Promise.all([reloadDocument(), loadDrafts().catch(() => undefined)])
       refreshCountersSoon(target)
@@ -768,17 +841,18 @@ export function useAdminTextsScreen(options: {
     }
   }
 
-  /** Publications of the open group of site texts in this language. */
-  function groupRevisions() {
+  /** The history of the open group of site texts (020-7): versions of every language, newest first. */
+  function groupVersions(after: Pick<CmsItemVersion, 'createdAt' | 'revision'> | null = null) {
     const shown = loaded.value
-    return shown && 'texts' in shown.target ? documents.groupRevisions(shown.target.texts, shown.locale) : Promise.resolve([])
+    return shown && 'texts' in shown.target ? items.versions(shown.target, after) : Promise.resolve({ versions: [], total: 0 })
   }
 
   /**
-   * A publication of the open group back into its draft (C-120): nothing goes
-   * live; a draft there is replaced only when `replaceDraft` (confirmed).
+   * A publication of the open group back into its drafts (C-120; 020-1: a
+   * version restores every language it holds): nothing goes live; drafts
+   * there are replaced only when `replaceDraft` (confirmed).
    */
-  async function restoreGroup(revisionId: string, replaceDraft: boolean) {
+  async function restoreGroup(revisionId: string, replaceDraft: boolean, marker: string) {
     const shown = loaded.value
 
     if (!shown || !('texts' in shown.target) || documentLoading.value) {
@@ -790,7 +864,8 @@ export function useAdminTextsScreen(options: {
 
     try {
       await settleDocument(target, shown.locale)
-      await documents.restoreGroup(target.texts, shown.locale, revisionId, { replaceDraft, schemaHash: cmsSchemaHash })
+      // Confirmed with the state the dialog showed: a draft written since refuses it (`changed`).
+      await items.restore(target, revisionId, marker, { schemaHash: cmsSchemaHash, replaceDrafts: replaceDraft })
     } finally {
       await Promise.all([reloadDocument(), loadDrafts().catch(() => undefined)])
       refreshCountersSoon(target)
@@ -826,13 +901,10 @@ export function useAdminTextsScreen(options: {
   }
 
   // A language switch: counters, the document and the search of that language.
+  // The items with changes are the same in every language (020-3): not read again.
   watch(locale, () => {
-    // The drafts of the language just left are not counted for the new one while it loads.
-    drafts.value = []
-    draftsStatus.value = 'loading'
     void loadCounters().catch(cause => (startError.value = cause))
     void reloadDocument()
-    void loadDrafts().catch(cause => (startError.value = cause))
 
     for (const type of Object.keys(entries)) {
       void loadEntries(type)
@@ -892,11 +964,17 @@ export function useAdminTextsScreen(options: {
     retrySearch: () => runSearch(false),
     drafts,
     draftsStatus,
+    draftOf,
     loadDrafts,
     settle,
-    publish,
+    /** Every item with changes: its previews, read when "Save changes to site" opens. */
+    review,
+    previewAll,
+    publishAll: publishWith,
+    /** The open item: the preview a Discard or a Restore confirms with. */
+    previewOpenItem,
     discardOpen,
-    groupRevisions,
+    groupVersions,
     restoreGroup,
     busy,
     isUnsavedTexts: (cause: unknown) => cause instanceof UnsavedTexts,

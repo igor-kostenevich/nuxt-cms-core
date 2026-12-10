@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
+import { itemPreview, itemPublished } from './fixtures/item-publication'
 import { createEditorEngine, type EditorRepository } from '../app/editor/engine'
 
-// An entry taken off the site is a draft to the editor, and Publish of the
-// original puts it back even without a pending draft (014 UX).
+// An entry taken off the site is a draft to the editor, and Publish puts it
+// back even without a pending draft (014 UX), from any language: the item is
+// published whole (020-1). Whether there is anything to publish is the
+// server's answer (the preview).
 
 function repository(options: { offSite: boolean, draft?: Record<string, unknown> | null, basePublished?: boolean }): EditorRepository {
   const published = { title: 'Taken off' }
@@ -24,10 +27,12 @@ function repository(options: { offSite: boolean, draft?: Record<string, unknown>
     getLocaleStates: vi.fn(async () => []),
     registerFields: vi.fn(async () => undefined),
     saveDraft: vi.fn(async () => '2026-11-24T11:00:00Z'),
-    publish: vi.fn(async () => '2026-11-27T12:00:00Z'),
-    restore: vi.fn(async () => null),
-    listRevisions: vi.fn(async () => []),
-    getRevision: vi.fn(async () => null),
+    // The server: nothing to publish without a draft, unless the entry goes back on the site.
+    preview: vi.fn(async () => itemPreview({ blocked: options.offSite || options.draft ? null : 'no_draft', archived: options.offSite })),
+    publish: vi.fn(async () => itemPublished()),
+    restore: vi.fn(async () => undefined),
+    listVersions: vi.fn(async () => ({ versions: [], total: 0 })),
+    versionOf: vi.fn(async () => null),
     acquireLock: vi.fn(async () => 'token'),
     heartbeatLock: vi.fn(async () => undefined),
     releaseLock: vi.fn(async () => undefined),
@@ -52,7 +57,7 @@ describe('an entry off the site', () => {
     expect(engine.offSite.value).toBe(true)
     expect(engine.hasUnpublished.value).toBe(true)
 
-    await expect(engine.publish()).resolves.toBe(true)
+    await expect(engine.publish((await engine.previewPublish())!)).resolves.toBe(true)
     expect(repo.publish).toHaveBeenCalledTimes(1)
     expect(engine.offSite.value).toBe(false)
     expect(engine.hasUnpublished.value).toBe(false)
@@ -62,7 +67,7 @@ describe('an entry off the site', () => {
     const repo = repository({ offSite: true, draft: { title: 'Newer' } })
     const engine = await engineOf(repo)
 
-    await expect(engine.publish()).resolves.toBe(true)
+    await expect(engine.publish((await engine.previewPublish())!)).resolves.toBe(true)
     expect(repo.publish).toHaveBeenCalledTimes(1)
     expect(engine.offSite.value).toBe(false)
   })
@@ -72,18 +77,19 @@ describe('an entry off the site', () => {
     const engine = await engineOf(repo)
 
     expect(engine.hasUnpublished.value).toBe(false)
-    await expect(engine.publish()).resolves.toBe(true)
+    await expect(engine.publish((await engine.previewPublish())!)).resolves.toBe(true)
     expect(repo.publish).not.toHaveBeenCalled()
   })
 
-  it('a translation is not put back by Publish: only the original is', async () => {
+  it('from a translation, Publish puts the item back too (it is published whole)', async () => {
     const repo = repository({ offSite: true })
     const engine = await engineOf(repo)
     await engine.setLocale('uk')
 
-    expect(engine.hasUnpublished.value).toBe(false)
-    await expect(engine.publish()).resolves.toBe(true)
-    expect(repo.publish).not.toHaveBeenCalled()
+    expect(engine.hasUnpublished.value).toBe(true)
+    await expect(engine.publish((await engine.previewPublish())!)).resolves.toBe(true)
+    expect(repo.publish).toHaveBeenCalledTimes(1)
+    expect(engine.offSite.value).toBe(false)
   })
 })
 

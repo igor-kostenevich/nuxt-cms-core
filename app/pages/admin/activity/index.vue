@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { cmsContent } from '#cms/content'
-import { describeActivity, groupByDay, submissionForm } from '../../../admin/activity-view'
+import { describeActivity, eventLocale, groupByDay, submissionForm } from '../../../admin/activity-view'
 import { contentLabel } from '../../../admin/content-label'
 import { adminErrorKey } from '../../../admin/error-key'
 import { formName } from '../../../admin/forms-view'
@@ -75,7 +75,8 @@ const rows = computed(() => log.items.value.map((event) => {
     link,
     actor: event.actorEmail ?? t('cms.activity.system'),
     meta: [
-      multilingual.value && event.locale ? event.locale.toUpperCase() : null,
+      // A version names its languages in the title; only an event before 020 says its one language here.
+      multilingual.value && eventLocale(event) ? eventLocale(event)!.toUpperCase() : null,
       form ? formName(form, text) : null,
     ].filter(Boolean).join(' · '),
     time: timeFormat.value.format(date),

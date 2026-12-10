@@ -14,7 +14,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(95);
+select plan(94);
 
 insert into auth.users (id, email)
 values
@@ -37,6 +37,31 @@ insert into public.cms_languages (code, name, native_name, is_default, active, s
 values
   ('xa', 'Original', 'Original', true, true, 0),
   ('xb', 'Second', 'Second', false, true, 1);
+
+-- The schema the item RPCs read (texts: the title; no route — addresses are
+-- cms_entry_slugs.test.sql).
+insert into public.cms_schema (id, spec, hash, build_id, built_at)
+  values (1, '{"types": {"job": {"route": false, "fields": {"title": {"type": "text"}}},
+                         "scratch": {"route": false, "fields": {"title": {"type": "text"}}}}, "texts": []}',
+          repeat('a', 64), 'pgtap', now())
+  on conflict (id) do update set spec = excluded.spec, hash = excluded.hash;
+
+-- Publish and Put back go through the item RPCs (020-1; the per-language ones
+-- are gone since 020-8), each with a fresh marker. Publish: `status:reason`.
+create function pg_temp.item_marker(target jsonb) returns text language sql as $f$
+  select p.preview ->> 'marker' from public.cms_item_preview(jsonb_build_array(target), repeat('a', 64)) p $f$;
+create function pg_temp.item_publish(target jsonb, lock_token uuid default null)
+returns text language sql as $f$
+  select r.status || ':' || coalesce(r.reason, '') from public.cms_item_publish(
+    jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('target', target, 'marker', pg_temp.item_marker(target),
+                                                           'versionId', gen_random_uuid(), 'lockToken', lock_token))),
+    repeat('a', 64), 'editor') r $f$;
+create function pg_temp.item_unarchive(entry_type text, entry uuid) returns jsonb language sql as $f$
+  select public.cms_item_unarchive(jsonb_build_object('entry', entry, 'type', entry_type),
+                                   pg_temp.item_marker(jsonb_build_object('entry', entry, 'type', entry_type)), repeat('a', 64)) $f$;
+grant execute on function pg_temp.item_marker(jsonb) to authenticated;
+grant execute on function pg_temp.item_publish(jsonb, uuid) to authenticated;
+grant execute on function pg_temp.item_unarchive(text, uuid) to authenticated;
 
 -- J1 published + translated, J2 published with a pending draft, J3 draft only,
 -- J4 published, J5 of another type. Manual order J1, J2, J3, J4.
@@ -160,8 +185,8 @@ select is(pg_temp.order_of('job'), array['1902', '1903', '1904'], 'the archived 
 select pg_temp.act('00000000-0000-4000-8000-0000000019a1');
 set local role authenticated;
 
-select lives_ok($$ select public.cms_entry_unarchive('job', '00000000-0000-4000-8000-000000001901') $$, 'an admin unarchives');
-select lives_ok($$ select public.cms_entry_unarchive('job', '00000000-0000-4000-8000-000000001901') $$, 'unarchiving a live entry changes nothing');
+select lives_ok($$ select pg_temp.item_unarchive('job', '00000000-0000-4000-8000-000000001901') $$, 'an admin unarchives');
+select lives_ok($$ select pg_temp.item_unarchive('job', '00000000-0000-4000-8000-000000001901') $$, 'unarchiving a live entry changes nothing');
 
 reset role;
 
@@ -274,7 +299,7 @@ select is(
 );
 select pg_temp.act('00000000-0000-4000-8000-0000000019a1');
 set local role authenticated;
-select lives_ok($$ select public.cms_entry_unarchive('job', '00000000-0000-4000-8000-000000001903') $$, 'unarchive the one in the middle');
+select lives_ok($$ select pg_temp.item_unarchive('job', '00000000-0000-4000-8000-000000001903') $$, 'unarchive the one in the middle');
 reset role;
 select is(pg_temp.order_of('job'), array['1901', '1903', '1902', '1904'], 'it comes back where it was, not on top');
 -- Back to the order the later tests expect.
@@ -299,8 +324,8 @@ select throws_ok(
 reset role;
 update public.cms_entries set archived_at = null where id = '00000000-0000-4000-8000-000000001903';
 
--- Publish brings an entry taken off the site back (the original), a translation
--- does not. An entry of its own, so the rest of the file is untouched.
+-- Publish brings an entry taken off the site back, in every language at once.
+-- An entry of its own, so the rest of the file is untouched.
 insert into public.cms_entries (id, type, archived_at) values
   ('00000000-0000-4000-8000-000000001906', 'scratch', now());
 insert into public.cms_page_published (page_id, locale, content, published_at) values
@@ -308,33 +333,22 @@ insert into public.cms_page_published (page_id, locale, content, published_at) v
 insert into public.cms_page_draft (page_id, locale, content) values
   ('00000000-0000-4000-8000-000000001906', 'xa', '{"title": "Scratch v2"}'),
   ('00000000-0000-4000-8000-000000001906', 'xb', '{"title": "Scratch DE"}');
-select set_config('t.unarchive_events', (select count(*)::text from public.cms_activity where action = 'unarchive' and entity_id = '00000000-0000-4000-8000-000000001906'), true);
 
 select pg_temp.act('00000000-0000-4000-8000-0000000019a1');
 set local role authenticated;
 select set_config('t.token_off', public.cms_entry_lock_acquire('scratch', '00000000-0000-4000-8000-000000001906')::text, true);
-select public.cms_entry_publish('scratch', '00000000-0000-4000-8000-000000001906', 'xb', current_setting('t.token_off')::uuid);
-reset role;
-select isnt(
-  (select archived_at from public.cms_entries where id = '00000000-0000-4000-8000-000000001906'),
-  null,
-  'publishing a translation leaves the entry off the site'
-);
-
-select pg_temp.act('00000000-0000-4000-8000-0000000019a1');
-set local role authenticated;
-select public.cms_entry_publish('scratch', '00000000-0000-4000-8000-000000001906', 'xa', current_setting('t.token_off')::uuid);
+select is(pg_temp.item_publish('{"entry": "00000000-0000-4000-8000-000000001906", "type": "scratch"}', current_setting('t.token_off')::uuid), 'published:', 'the admin publishes the entry');
 reset role;
 select is(
   (select archived_at from public.cms_entries where id = '00000000-0000-4000-8000-000000001906'),
   null,
-  'publishing the original brings it back to the site'
+  'publishing brings it back to the site'
 );
 select is(
-  (select count(*)::int from public.cms_activity where action = 'unarchive' and entity_id = '00000000-0000-4000-8000-000000001906')
-    - current_setting('t.unarchive_events')::int,
+  (select count(*)::int from public.cms_activity
+     where action = 'publish' and entity_id = '00000000-0000-4000-8000-000000001906' and (details ->> 'unarchived')::boolean),
   1,
-  'with an unarchive event, as Put back would write'
+  'its publish event says it was put back (020-1: one event per item)'
 );
 select is(
   (select content ->> 'title' from public.cms_page_published where page_id = '00000000-0000-4000-8000-000000001906' and locale = 'xa'),
@@ -342,8 +356,8 @@ select is(
   'and what is published is the draft'
 );
 
--- Taken off the site, with nothing newer: the editor is told, and Publish of the
--- original puts it back as it was; a translation without a draft is refused.
+-- Taken off the site, with nothing newer: the editor is told, and Publish puts
+-- it back as it was.
 update public.cms_entries set archived_at = now() where id = '00000000-0000-4000-8000-000000001906';
 select is(
   (select off_site from public.cms_entry_get_editable('scratch', '00000000-0000-4000-8000-000000001906', null, null)),
@@ -353,12 +367,9 @@ select is(
 
 select pg_temp.act('00000000-0000-4000-8000-0000000019a1');
 set local role authenticated;
-select throws_ok(
-  format($$ select public.cms_entry_publish('scratch', '00000000-0000-4000-8000-000000001906', 'xb', %L) $$, current_setting('t.token_off')),
-  'P0002', null, 'a translation without a draft is refused'
-);
-select lives_ok(
-  format($$ select public.cms_entry_publish('scratch', '00000000-0000-4000-8000-000000001906', 'xa', %L) $$, current_setting('t.token_off')),
+select is(
+  pg_temp.item_publish('{"entry": "00000000-0000-4000-8000-000000001906", "type": "scratch"}', current_setting('t.token_off')::uuid),
+  'published:',
   'Publish without a draft puts an entry off the site back'
 );
 reset role;
@@ -445,7 +456,8 @@ select is(
 -- Taking an entry off the site from the editor that holds its lock.
 insert into public.cms_entries (id, type) values ('00000000-0000-4000-8000-000000001910', 'scratch');
 insert into public.cms_page_published (page_id, locale, content, published_at) values
-  ('00000000-0000-4000-8000-000000001910', 'xa', '{"title": "Taken off from the editor"}', '2026-11-20T10:00:00Z');
+  ('00000000-0000-4000-8000-000000001910', 'xa', '{"title": "Taken off from the editor"}', '2026-11-20T10:00:00Z'),
+  ('00000000-0000-4000-8000-000000001910', 'xb', '{"title": "Vom Editor genommen"}', '2026-11-20T10:00:00Z');
 
 select pg_temp.act('00000000-0000-4000-8000-0000000019e1');
 set local role authenticated;
@@ -488,12 +500,12 @@ select is(
 select pg_temp.act('00000000-0000-4000-8000-0000000019a1');
 set local role authenticated;
 select throws_ok(
-  $$ select public.cms_entry_unarchive('scratch', '00000000-0000-4000-8000-000000001910') $$,
+  $$ select pg_temp.item_unarchive('scratch', '00000000-0000-4000-8000-000000001910') $$,
   'CMSLK', null, 'unarchive is refused while the entry is open in the editor'
 );
 select public.cms_entry_lock_release('scratch', '00000000-0000-4000-8000-000000001910', current_setting('t.token_take')::uuid);
 select lives_ok(
-  $$ select public.cms_entry_unarchive('scratch', '00000000-0000-4000-8000-000000001910') $$,
+  $$ select pg_temp.item_unarchive('scratch', '00000000-0000-4000-8000-000000001910') $$,
   'and allowed once the editor is closed'
 );
 reset role;
@@ -649,7 +661,7 @@ reset role;
 select ok(
   not has_function_privilege('anon', 'public.cms_entries_admin_list(text, text, boolean, text, integer, integer, text, text[])', 'execute')
     and not has_function_privilege('anon', 'public.cms_entry_reorder(text, uuid[], text)', 'execute')
-    and not has_function_privilege('anon', 'public.cms_entry_archive(text, uuid)', 'execute')
+    and not has_function_privilege('anon', 'public.cms_entry_archive(text, uuid, text)', 'execute')
     and not has_function_privilege('authenticated', 'public.cms_entry_order_version(text)', 'execute')
     and not has_function_privilege('authenticated', 'public.cms_media_references(uuid[])', 'execute'),
   'anon calls none of them; internals for nobody'

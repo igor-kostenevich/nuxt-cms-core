@@ -16,6 +16,12 @@ export type CmsDataErrorCode =
   | 'entry_live'
   /** The schema of the site changed since this tab loaded (a new deployment, 010c, C-121). */
   | 'schema_changed'
+  /** The schema of this build could not be written into the database (the sync failed; 020-8). */
+  | 'schema_sync'
+  /** The item changed since it was confirmed (another draft, a publication, a language): look again (020). */
+  | 'changed'
+  /** A publication would leave texts of an active language untranslated (020-2). */
+  | 'incomplete'
   | 'unknown'
 
 /** Serializable part of a CmsDataError, kept in `data` so the code survives wrapping. */

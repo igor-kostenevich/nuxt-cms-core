@@ -9,13 +9,14 @@
 --
 -- Checked:
 --   1. two writes of different texts of one page keep both (page mutex);
---   2. publishing a language waits for a write and skips the draft it changed;
+--   2. publishing the page (cms_item_publish) waits for a write and skips the
+--      page it changed;
 --   3. taking the Edit Mode lock waits for a write, so the editor loads it;
 --   4. no foreign key deadlock: Edit Mode holds its lock row and inserts a
---      draft and a revision (FK checks take FOR KEY SHARE on the document
---      row, cms_documents since 014; on the page row before) while the Texts
---      screen holds the page mutex and waits for that lock row. FOR NO KEY
---      UPDATE lets the FK checks pass; FOR UPDATE would not.
+--      draft (FK checks take FOR KEY SHARE on the document row, cms_documents
+--      since 014; on the page row before) while the Texts screen holds the
+--      page mutex and waits for that lock row. FOR NO KEY UPDATE lets the FK
+--      checks pass; FOR UPDATE would not. Then Edit Mode publishes.
 
 begin;
 
@@ -56,7 +57,7 @@ select dblink_exec('cms_setup', $sql$
     ('00000000-0000-4000-8000-00000000d001', 'editor', 'active'),
     ('00000000-0000-4000-8000-00000000d002', 'admin', 'active');
   insert into public.cms_pages (key) values ('concurrency-fixture');
-  -- 010c-1: the schema row cms_texts_publish relies on (removed at the end if added here).
+  -- 010c-1: the schema row a publish relies on (removed at the end if added here).
   insert into public.cms_schema (id, spec, hash, build_id, built_at)
     values (1, '{"types": {}, "texts": []}', repeat('c', 64), 'pgtap-concurrency', now())
     on conflict (id) do nothing;
@@ -137,20 +138,22 @@ select is(
 
 -- 2. Publishing a language while a text is being written ------------------------
 
+-- The marker the admin's screen read before the write.
 select set_config('cms_test.marker', (
-  select to_json(d.updated_at) #>> '{}'
-    from public.cms_page_draft d join public.cms_pages p on p.id = d.page_id
-    where p.key = 'concurrency-fixture' and d.locale = current_setting('cms_test.locale')
+  select r from dblink('cms_p', $sql$
+    select p.preview ->> 'marker' from public.cms_item_preview('[{"page": "concurrency-fixture"}]', (select s.hash from public.cms_schema s)) p
+  $sql$) as t (r text)
 ), true);
 
 select dblink_exec('cms_a', 'begin');
 select * from dblink('cms_a', pg_temp.set_texts('{"hero.title": "A2"}')) as t (r text);
 select dblink_send_query('cms_p', format(
-  'select count(*) filter (where status = %L)::integer, count(*) filter (where status = %L)::integer
-     from public.cms_texts_publish(%L, %L, (select s.hash from public.cms_schema s))',
-  'published', 'skipped',
-  current_setting('cms_test.locale'),
-  json_build_array(json_build_object('target', json_build_object('page', 'concurrency-fixture'), 'draftUpdatedAt', current_setting('cms_test.marker')))::text
+  'select count(*) filter (where status = %L)::integer, count(*) filter (where status = %L and reason = %L)::integer
+     from public.cms_item_publish(%L, (select s.hash from public.cms_schema s), %L)',
+  'published', 'skipped', 'changed',
+  json_build_array(json_build_object('target', json_build_object('page', 'concurrency-fixture'),
+                                     'marker', current_setting('cms_test.marker'), 'versionId', gen_random_uuid()))::text,
+  'texts'
 ));
 
 select is(pg_temp.busy('cms_p'), 1, 'publishing waits for a write of the page');
@@ -197,10 +200,16 @@ select is(
 -- 4. No foreign key deadlock between Edit Mode and the Texts screen ---------------
 
 -- No draft: Edit Mode's save inserts one (a foreign key check on the page).
-select dblink_exec('cms_setup', $sql$
+-- Every other active language has its translation, so the publish below goes
+-- through (020-2) and inserts its revisions.
+select dblink_exec('cms_setup', format($sql$
   delete from public.cms_page_draft d using public.cms_pages p
     where p.id = d.page_id and p.key = 'concurrency-fixture';
-$sql$);
+  insert into public.cms_page_draft (page_id, locale, content)
+    select p.id, l.code, '{"hero.title": "Translated", "hero.subtitle": "Translated"}'
+      from public.cms_pages p, public.cms_languages l
+      where p.key = 'concurrency-fixture' and l.active and l.code <> %L;
+$sql$, current_setting('cms_test.locale')));
 
 -- Edit Mode: a request that holds the lock row (heartbeat), then saves.
 select dblink_exec('cms_p', 'begin');
@@ -221,14 +230,6 @@ select ok(
   'Edit Mode inserts a first draft meanwhile: its foreign key check does not wait for the mutex'
 );
 
-select ok(
-  (select r from dblink('cms_p', format(
-    'select public.cms_page_publish(%L, %L, %L)::text',
-    'concurrency-fixture', current_setting('cms_test.locale'), current_setting('cms_test.token')
-  )) as t (r text)) is not null,
-  'Edit Mode publishes meanwhile: the revision insert does not wait either'
-);
-
 select dblink_exec('cms_p', 'commit');
 
 select count(*) from dblink_get_result('cms_a', false) as t (r text);
@@ -243,6 +244,25 @@ select ok(
 select ok(
   current_setting('cms_test.error') not like '%deadlock%',
   'and no deadlock'
+);
+
+-- Publish from Edit Mode is one request (020-1): it takes the page mutex, then
+-- its lock row — the order of a Texts write — so the two serialize and cannot
+-- deadlock. (The per-language publish of 007 took no mutex and inserted its
+-- revision under the lock row alone; it is gone since 020-8.)
+select is(
+  (select r from dblink('cms_p', format(
+    $sql$
+      select r.status || ':' || coalesce(r.reason, '') from public.cms_item_publish(
+        jsonb_build_array(jsonb_build_object(
+          'target', '{"page": "concurrency-fixture"}'::jsonb,
+          'marker', (select p.preview ->> 'marker' from public.cms_item_preview('[{"page": "concurrency-fixture"}]', (select s.hash from public.cms_schema s)) p),
+          'versionId', gen_random_uuid(), 'lockToken', %L)),
+        (select s.hash from public.cms_schema s), 'editor') r
+    $sql$, current_setting('cms_test.token')
+  )) as t (r text)),
+  'published:',
+  'and Edit Mode publishes: one request, the page mutex before its lock row, as the Texts screen'
 );
 
 -- Cleanup -------------------------------------------------------------------------

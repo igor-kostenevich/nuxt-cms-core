@@ -85,6 +85,31 @@ export interface CmsTextsApplyResult {
   code?: string
 }
 
+/** One item of an import with publication (020-6): its rows, the marker of its Review and a version id made once. */
+export interface CmsTextsImportPublishDoc {
+  target: CmsTextsTarget
+  rows: CmsTextsImportRow[]
+  marker: string
+  versionId: string
+}
+
+/** What became of an item of an import with publication. */
+export interface CmsTextsImportItemResult {
+  target: CmsTextsTarget
+  /**
+   * `published` / `already_published` (a retry); `changed` (since Review: rows in the draft, not published);
+   * `partial` (not every row written as agreed); `nothing_written`; `skipped` (refused, with `reason`).
+   */
+  status: 'published' | 'already_published' | 'changed' | 'partial' | 'nothing_written' | 'skipped'
+  reason?: string
+  details?: { gaps?: Array<{ locale: string, count: number, addresses: string[] }>, locales?: string[] } | null
+}
+
+export interface CmsTextsImportPublishResult {
+  rows: CmsTextsApplyResult[]
+  items: CmsTextsImportItemResult[]
+}
+
 async function getAuthClient(request?: H3Event) {
   const { getSupabaseAuthClient } = await import('../supabase-auth')
   return getSupabaseAuthClient(request)
@@ -175,5 +200,31 @@ export function createTextsFileRepository(request?: H3Event) {
     return data as unknown as CmsTextsApplyResult[]
   }
 
-  return { exportPage, kinds, check, apply }
+  /**
+   * Apply with publication (020-6), up to 20 items: each written as Apply
+   * writes it and, when every agreed row was written and the item did not
+   * change since Review, saved to the site through the gate of every
+   * publication. A retry with the same version ids is recognised.
+   */
+  async function importPublish(
+    locale: string,
+    docs: CmsTextsImportPublishDoc[],
+    overwrite: boolean,
+    schemaHash: string | null,
+  ): Promise<CmsTextsImportPublishResult> {
+    const { data, error } = await (await getAuthClient(request)).rpc('cms_texts_import_publish', {
+      target_locale: locale,
+      docs: docs as unknown as Json,
+      overwrite,
+      schema_hash: schemaHash as string,
+    })
+
+    if (error) {
+      throw toCmsDataError(error, 'Failed to import and publish texts')
+    }
+
+    return data as unknown as CmsTextsImportPublishResult
+  }
+
+  return { exportPage, kinds, check, apply, importPublish }
 }

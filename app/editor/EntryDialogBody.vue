@@ -4,9 +4,9 @@ import './editor.css'
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, useId, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { cmsConfig } from '#cms/config'
+import { awaitingAdmin } from '../admin/publish-access'
 import { useAdminI18n } from '../admin/useAdminI18n'
 import { useAdminToast } from '../admin/useAdminToast'
-import { useConfirmPublish } from '../admin/useConfirmPublish'
 import { createDocumentRepository } from './document-repository'
 import { EDITOR_LAYER, editorShortcut, useEditorHost } from './host'
 import { createPendingDocumentRepository } from './pending'
@@ -194,7 +194,6 @@ const DIALOG_OPEN_MS = 80
 const FOCUS_AFTER_REVEAL_MS = 150
 
 if (props.publishOnOpen) {
-  const { askBeforePublish } = useConfirmPublish()
   const reveal = () => emit('reveal')
   const patience = setTimeout(reveal, REVEAL_AFTER_MS)
   onBeforeUnmount(() => clearTimeout(patience))
@@ -212,12 +211,10 @@ if (props.publishOnOpen) {
       return
     }
 
-    // The question is part of the dialog: show it first, let it open.
-    if (askBeforePublish.value) {
-      reveal()
-      await nextTick()
-      await new Promise(resolve => setTimeout(resolve, DIALOG_OPEN_MS))
-    }
+    // The question (always asked, 020-1) is part of the dialog: show it first, let it open.
+    reveal()
+    await nextTick()
+    await new Promise(resolve => setTimeout(resolve, DIALOG_OPEN_MS))
 
     if (!await publish()) {
       reveal()
@@ -250,6 +247,12 @@ onMounted(async () => {
 })
 
 const ready = computed(() => engine.status.value === 'ready')
+/** An editor's saved changes wait for an owner or admin (020-4): said where Publish would be. */
+const awaiting = computed(() => ready.value && stored.value && !engine.readOnly.value && awaitingAdmin({
+  canPublish: can('pages.publish'),
+  hasUnpublished: engine.hasUnpublished.value,
+  dirty: engine.dirty.value,
+}))
 
 const status = computed(() => {
   if (engine.status.value === 'loading' || engine.status.value === 'idle') {
@@ -447,8 +450,9 @@ defineExpose({ confirmLeave: () => session.confirmLeave() })
         >
           {{ t('cms.pages.type.archive') }}
         </AdminButton>
+        <!-- Publishing is owner / admin only (020-1, server-checked): an editor saves drafts. -->
         <AdminButton
-          v-else
+          v-else-if="can('pages.publish')"
           variant="primary"
           size="sm"
           :disabled="!ready || engine.readOnly.value || (!engine.hasUnpublished.value && stored)"
@@ -457,6 +461,19 @@ defineExpose({ confirmLeave: () => session.confirmLeave() })
         >
           {{ t('cms.editor.toolbar.publish') }}
         </AdminButton>
+        <span
+          v-else-if="awaiting"
+          class="entry-dialog__awaiting"
+          tabindex="0"
+          data-test="awaiting-admin"
+        >
+          <Icon
+            name="lucide:clock"
+            aria-hidden="true"
+          />
+          {{ t('cms.editor.awaitingAdmin.label') }}
+          <span class="entry-dialog__awaiting-hint">{{ t('cms.editor.awaitingAdmin.hint') }}</span>
+        </span>
       </div>
     </div>
     <LockBanner />
@@ -543,6 +560,48 @@ defineExpose({ confirmLeave: () => session.confirmLeave() })
   font-size: var(--cms-type-body-small-size);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.entry-dialog__awaiting {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cms-space-1);
+  color: var(--cms-text-secondary);
+  font-size: var(--cms-type-body-small-size);
+  white-space: nowrap;
+}
+
+.entry-dialog__awaiting:focus-visible {
+  outline: 2px solid var(--cms-ring);
+  outline-offset: 2px;
+  border-radius: var(--cms-radius-sm);
+}
+
+/* Who publishes: read by assistive technology always, shown on hover and keyboard focus. */
+.entry-dialog__awaiting-hint {
+  position: absolute;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-end: 0;
+  z-index: 5;
+  width: max-content;
+  max-width: 18rem;
+  padding: 3px var(--cms-space-2);
+  border-radius: var(--cms-radius-sm);
+  background: var(--cms-neutral-900);
+  color: var(--cms-neutral-0);
+  font-size: var(--cms-type-helper-size);
+  line-height: var(--cms-type-helper-line);
+  white-space: normal;
+  pointer-events: none;
+  clip-path: inset(50%);
+  opacity: 0;
+}
+
+.entry-dialog__awaiting:hover .entry-dialog__awaiting-hint,
+.entry-dialog__awaiting:focus-visible .entry-dialog__awaiting-hint {
+  clip-path: none;
+  opacity: 1;
 }
 
 .entry-dialog__scroller {

@@ -196,3 +196,24 @@ body:has(.cms-admin) {
   color: var(--cms-text-secondary);
   font-size: var(--cms-type-body-small-size);
 }
+
+/* Disclosures: the browser's triangle is replaced by the chevron of the selects (an <Icon> in the summary). */
+.cms-admin summary {
+  list-style: none;
+}
+
+.cms-admin summary::-webkit-details-marker {
+  display: none;
+}
+
+.cms-admin summary .cms-disclosure {
+  width: 0.875rem;
+  height: 0.875rem;
+  margin-inline-start: var(--cms-space-1);
+  vertical-align: -0.125rem;
+  transition: transform 120ms ease;
+}
+
+.cms-admin details[open] > summary .cms-disclosure {
+  transform: rotate(180deg);
+}

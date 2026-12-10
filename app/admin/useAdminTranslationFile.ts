@@ -1,16 +1,24 @@
+import { shallowRef } from 'vue'
 import { cmsContent } from '#cms/content'
 import { cmsTexts } from '#cms/texts'
 import { CmsDataError } from '../data/errors'
 import type { CmsFieldsTarget } from '../data/repositories/field-discovery.repository'
+import { createItemsRepository, type CmsItemPreview } from '../data/repositories/items.repository'
 import type { CmsTextsTarget } from '../data/repositories/texts-documents.repository'
 import {
   createTextsFileRepository,
+  type CmsTextsApplyResult,
   type CmsTextsExportRow,
+  type CmsTextsImportItemResult,
+  type CmsTextsImportPublishDoc,
   type CmsTextsImportRow,
   type CmsTextsSelection,
 } from '../data/repositories/texts-file.repository'
+import { createReviewPreviews } from './review-previews'
+import { cmsSchemaHash } from './schema-sync'
 import { contentLabel } from './content-label'
 import { rowSources, humanize, metaOf, textName } from './texts-rows'
+import { itemTargetKey } from './texts-status'
 import { settleDiscovery, type DiscoveryResult } from './discovery'
 import type { useAdminDiscovery } from './useAdminDiscovery'
 import type { useAdminTextsScreen } from './useAdminTextsScreen'
@@ -31,7 +39,7 @@ import {
   type RawRow,
   type ReadFile,
 } from './translation-file/file'
-import { categoryOf, plannedReport, reportToCsv, willWrite, type ReportRow, type ReviewRow } from './translation-file/review'
+import { categoryOf, plannedReport, reportToCsv, willWrite, type ItemPlan, type ReportRow, type ReviewRow } from './translation-file/review'
 
 /**
  * Translation file of the Texts screen (010c-4, C-124, C-125). Export:
@@ -40,8 +48,9 @@ import { categoryOf, plannedReport, reportToCsv, willWrite, type ReportRow, type
  * Import: Upload (the file read here) → Review (the server checks each row,
  * nothing written) → Apply (batches of documents, one request each, checked
  * again under each document's mutex) → a report of what Apply did. Into the
- * drafts only; nothing is published. Admin chunk only: CSV and HTML parsers
- * load with it.
+ * drafts, or (an owner or admin who chose it, 020-6) into the drafts and, for
+ * the items whose Review was clean, onto the site. Admin chunk only: CSV and
+ * HTML parsers load with it.
  */
 
 type Screen = ReturnType<typeof useAdminTextsScreen>
@@ -84,7 +93,10 @@ export interface CancelSignal {
 
 export type ReviewPhase = 'kinds' | 'check'
 
-export type { ReportRow, ReviewRow }
+export type { ItemPlan, ReportRow, ReviewRow }
+
+/** Items of an import with publication per request (the server takes at most 20), within the limits of Apply. */
+const PUBLISH_BATCH_LIMITS = { ...BATCH_LIMITS, docs: 20 }
 
 function check(signal: CancelSignal) {
   if (signal.cancelled) {
@@ -98,6 +110,46 @@ function sleep(ms: number): Promise<void> {
 
 export function useAdminTranslationFile(screen: Screen, discovery: Discovery, t: Translate, adminLocale: () => string) {
   const repository = createTextsFileRepository()
+  const items = createItemsRepository()
+
+  /**
+   * The previews of the items an import would save to the site (020-6): what
+   * Review shows and the only markers a publication sends (C-7). Read after
+   * the rows are checked, only for who may publish; a failure leaves "Import
+   * into drafts" as it is.
+   */
+  const siteReview = createReviewPreviews<CmsTextsTarget, CmsItemPreview>({
+    load: targets => items.preview(targets, cmsSchemaHash),
+    key: itemTargetKey,
+    targetOf: preview => preview.target,
+    markerOf: preview => preview.marker,
+  })
+
+  /** The names of the items of a file (an entry by its title): what the plan and the report call them. */
+  const itemLabels = shallowRef(new Map<string, string>())
+
+  /**
+   * Reads the previews of every item with a row Review could write (with
+   * Overwrite or not), and their names. A failure of the names leaves the
+   * names of their types; never the previews.
+   */
+  function previewItems(reviewed: readonly ReviewRow[]): Promise<void> {
+    const targets = new Map<string, CmsTextsTarget>()
+
+    for (const row of reviewed) {
+      if (row.leaf && (row.status === 'ready' || row.status === 'exists')) {
+        targets.set(itemTargetKey(row.target), row.target)
+      }
+    }
+
+    void items.labels([...targets.values()])
+      .then((list) => {
+        itemLabels.value = new Map(list.filter(entry => entry.label).map(entry => [itemTargetKey(entry.target), entry.label!]))
+      })
+      .catch(() => undefined)
+
+    return siteReview.load([...targets.values()])
+  }
 
   async function settled() {
     if ((await screen.autosave.settle()).length > 0) {
@@ -377,13 +429,16 @@ export function useAdminTranslationFile(screen: Screen, discovery: Discovery, t:
     overwrite: boolean,
     onProgress: (done: number, total: number, batch: number, batches: number) => void,
     signal: CancelSignal,
-  ): Promise<{ report: ReportRow[], stopped: unknown, refreshFailed: boolean }> {
+    /** The plans of Review when the person chose "Import and save to the site": the items planned `site` go on the site. */
+    plans: readonly ItemPlan[] | null = null,
+  ): Promise<{ report: ReportRow[], items: Array<CmsTextsImportItemResult & { key: string }>, stopped: unknown, refreshFailed: boolean }> {
     if (importing) {
       throw new ImportRunningError()
     }
 
     importing = true
     const report: ReportRow[] = []
+    const itemResults: Array<CmsTextsImportItemResult & { key: string }> = []
     const byLine = new Map(reviewed.map(row => [row.line, row]))
     const idOf = (line: number) => byLine.get(line)?.id || null
     let stopped: unknown = null
@@ -410,7 +465,32 @@ export function useAdminTranslationFile(screen: Screen, discovery: Discovery, t:
           i: row.line, address: row.address, leaf: row.leaf!, original: row.original, value: row.value, previous: row.previous,
         })),
       }))
-      const { batches, tooLarge } = planBatches(docs, BATCH_LIMITS)
+      // The items going to the site, each confirmed with the marker of the preview Review showed
+      // (C-7: never one read now) and a version id made once, kept for every retry.
+      const sitePlans = (plans ?? []).filter(plan => plan.status === 'site')
+      const markers = new Map<string, string>()
+
+      if (sitePlans.length > 0) {
+        const confirmed = siteReview.confirmed(sitePlans.map(plan => plan.target))
+
+        if (!confirmed) {
+          throw new CmsDataError('changed', 'Review has no confirmed preview of every item to save to the site')
+        }
+
+        for (const entry of confirmed) {
+          markers.set(itemTargetKey(entry.target), entry.marker)
+        }
+      }
+
+      const siteDocs: CmsTextsImportPublishDoc[] = docs
+        .filter(doc => markers.has(itemTargetKey(doc.target)))
+        .map(doc => ({ ...doc, marker: markers.get(itemTargetKey(doc.target))!, versionId: crypto.randomUUID() }))
+      const draftDocs = docs.filter(doc => !markers.has(itemTargetKey(doc.target)))
+      const site = planBatches(siteDocs, PUBLISH_BATCH_LIMITS)
+      const drafts = planBatches(draftDocs, BATCH_LIMITS)
+      const batches: Array<Array<typeof docs[number] | CmsTextsImportPublishDoc>> = [...site.batches, ...drafts.batches]
+      const publishing = new Set<unknown>(site.batches)
+      const tooLarge = [...site.tooLarge, ...drafts.tooLarge]
 
       for (const doc of tooLarge) {
         for (const row of doc.rows) {
@@ -434,11 +514,32 @@ export function useAdminTranslationFile(screen: Screen, discovery: Discovery, t:
           continue
         }
 
-        let results: Awaited<ReturnType<typeof repository.apply>> | null = null
+        // What Apply answered; a row of an item that went on the site is `published`.
+        let results: Array<Omit<CmsTextsApplyResult, 'status'> & { status: ReportRow['status'] }> | null = null
 
         for (let attempt = 0; attempt <= RETRIES && !results && !stopped; attempt++) {
           try {
-            results = await repository.apply(locale, batch, overwrite, schemaHash)
+            if (publishing.has(batch)) {
+              // The same version ids on a retry: a publication that went through is recognised.
+              const answer = await repository.importPublish(locale, batch as CmsTextsImportPublishDoc[], overwrite, schemaHash)
+              const live = new Set<string>()
+
+              for (const item of answer.items) {
+                const key = itemTargetKey(item.target)
+                itemResults.push({ ...item, key })
+
+                if (item.status === 'published' || item.status === 'already_published') {
+                  live.add(key)
+                }
+              }
+
+              const keyOfLine = new Map(batch.flatMap(doc => doc.rows.map(row => [row.i, itemTargetKey(doc.target)] as const)))
+              results = answer.rows.map(row => (live.has(keyOfLine.get(row.i) ?? '') && (row.status === 'applied' || row.status === 'already_applied')
+                ? { ...row, status: 'published' as const }
+                : row))
+            } else {
+              results = await repository.apply(locale, batch as typeof docs, overwrite, schemaHash)
+            }
           } catch (cause) {
             if (!unconfirmed(cause)) {
               stopped = cause
@@ -468,6 +569,8 @@ export function useAdminTranslationFile(screen: Screen, discovery: Discovery, t:
       stopped = cause
     } finally {
       importing = false
+      // The previews of this Review are spent: a new import needs a new Review.
+      siteReview.reset()
       screen.busy.value = false
       // What is stored now: the open document, counters, Publish changes.
       screen.autosave.forgetSaved('')
@@ -476,10 +579,10 @@ export function useAdminTranslationFile(screen: Screen, discovery: Discovery, t:
     }
 
     report.sort((a, b) => a.line - b.line)
-    return { report, stopped, refreshFailed: screen.refreshFailed.value }
+    return { report, items: itemResults, stopped, refreshFailed: screen.refreshFailed.value }
   }
 
-  return { prepareExport, runExport, readFile, review, apply, discoveryTargets }
+  return { prepareExport, runExport, readFile, review, previewItems, siteReview, itemLabels, apply, discoveryTargets }
 }
 
 export function downloadText(name: string, text: string) {

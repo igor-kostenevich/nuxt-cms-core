@@ -213,7 +213,8 @@ reset role;
 update public.cms_entries set archived_at = null where id = '00000000-0000-4000-8000-000000001501';
 update public.cms_languages set active = true where code = 'xc';
 set local role anon;
-select is(pg_temp.entries_seen(), array['1501', '1504'], 'enabling the language shows the entry published only in it');
+-- 020: an entry is on the site by its original; a translation alone never shows it.
+select is(pg_temp.entries_seen(), array['1501'], 'enabling the language does not show an entry published only in it');
 reset role;
 
 update public.cms_languages set active = false where code = 'xc';

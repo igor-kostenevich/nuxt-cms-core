@@ -7,24 +7,28 @@ import { adminErrorKey } from '../../admin/error-key'
 import { displayName } from '../../admin/languages'
 import { buildTextRows, formatCount, hasText, humanize, rowSources, textName, type TextRow, type TextRowsSources } from '../../admin/texts-rows'
 import {
-  discardRefused,
-  documentStatus,
   duplicateOriginals,
-  initialReviewTab,
+  itemStatus,
   navCounter,
   readCollapsedGroups,
   rowNeedsLabel,
+  itemTargetKey,
+  saveSummary,
   withSectionStarts,
   writeCollapsedGroups,
+  type TextsItemBlock,
   type TextsNavGroup,
 } from '../../admin/texts-status'
 import { useAdminDiscovery } from '../../admin/useAdminDiscovery'
 import { useAdminI18n } from '../../admin/useAdminI18n'
 import { useAdminLanguages } from '../../admin/useAdminLanguages'
-import { targetKey, useAdminTextsScreen } from '../../admin/useAdminTextsScreen'
+import { useAdminTextsScreen } from '../../admin/useAdminTextsScreen'
+import { createSaveSelection } from '../../admin/save-selection'
 import { useAdminToast } from '../../admin/useAdminToast'
 import type { CmsDiscoveryState } from '../../data/repositories/field-discovery.repository'
-import type { CmsTextsDraft, CmsTextsTarget } from '../../data/repositories/texts-documents.repository'
+import type { CmsItemDraft, CmsItemPreview, CmsItemVersion } from '../../data/repositories/items.repository'
+import { mergeVersions, restorePlan } from '../../admin/history'
+import type { CmsTextsTarget } from '../../data/repositories/texts-documents.repository'
 import type { CmsTextsSearchHit } from '../../data/repositories/texts-screen.repository'
 import { routePrefix } from '../../editor/entry-route'
 
@@ -41,7 +45,8 @@ definePageMeta({
 // Texts (010c-3, C-119): every text of the site in one table — pages, site
 // texts and the entries of collections — in the original or a translation.
 // A text goes into the draft of its document, the same draft Edit Mode saves,
-// and is published with "Publish changes". Which texts a document has is the
+// and goes on the site with "Save to site" (the item) or "Save changes to
+// site" (every item with changes, 020-3). Which texts a document has is the
 // server's answer (the write rule); the screen names and orders them. Nothing
 // loads the whole site: a document when it is opened, entries 50 at a time.
 const { t, locale: adminLocale } = useAdminI18n()
@@ -130,12 +135,8 @@ const selection = computed<Selection | null>(() => {
 })
 
 function select(next: Selection, focus?: string) {
-  const doc = next.view === 'page' || next.view === 'texts'
-    ? `${next.view}:${next.key}`
-    : next.view === 'type' ? `type:${next.type}` : `entry:${next.type}:${next.id}`
-
   focusAddress.value = focus ?? null
-  void router.replace({ query: { ...route.query, doc } })
+  void router.replace({ query: { ...route.query, doc: docOf(next) } })
 }
 
 function targetOf(value: Selection | null): CmsTextsTarget | null {
@@ -361,7 +362,7 @@ watch([() => screen.document.value, () => screen.loaded.value, focusAddress], as
 
   // Only once the document asked for is the one on screen: an older one still showing
   // would take the focus request and drop it (C-13).
-  if (!current || !address || !shown || !wanted || targetKey(shown.target) !== targetKey(wanted) || shown.locale !== locale.value) {
+  if (!current || !address || !shown || !wanted || itemTargetKey(shown.target) !== itemTargetKey(wanted) || shown.locale !== locale.value) {
     return
   }
 
@@ -457,73 +458,140 @@ async function pruneUnconfirmed() {
   }
 }
 
-/** The draft of the open document in the drafts list of its language, once that list is this language's answer. */
-const openDraft = computed(() => {
+/** The open item in the list of changes (any language), once that list is the latest answer. */
+const openItem = computed(() => {
   const shown = screen.loaded.value
-
-  if (!shown || shown.locale !== locale.value || screen.draftsStatus.value !== 'ready') {
-    return null
-  }
-
-  const key = targetKey(shown.target)
-  return screen.drafts.value.find(draft => targetKey(draft.target) === key) ?? null
+  return shown && screen.draftsStatus.value === 'ready' ? screen.draftOf(shown.target) : null
 })
 
-/**
- * The draft of this language can be dropped here: the published texts show
- * again. Not offered when the server already refuses it for good (changes from
- * an editor, an entry never published in its original, 019); the server
- * checks every Discard anyway.
- */
-const canDiscard = computed(() => Boolean(screen.document.value?.draftUpdatedAt && canEdit.value && !readOnlyReason.value
-  && !discardRefused(openDraft.value)))
-
-/** The one status next to the title (019): the save of its texts first, then the document as stored. */
-const status = computed(() => {
+/** The document on screen is the one asked for, in the language asked for. */
+const documentCurrent = computed(() => {
   const shown = screen.loaded.value
-  const key = shown ? targetKey(shown.target) : null
   const wanted = screen.documentTarget.value
-  // While another document or language loads, the one still on screen says nothing about it.
-  const current = shown && wanted && key === targetKey(wanted) && shown.locale === locale.value
-
-  return documentStatus({
-    save: screen.documentSaveState.value,
-    document: current ? screen.document.value : null,
-    draft: openDraft.value,
-    translating: shown ? shown.locale !== defaultLocale.value : translating.value,
-  })
+  return Boolean(shown && wanted && itemTargetKey(shown.target) === itemTargetKey(wanted) && shown.locale === locale.value)
 })
+
+/** The one status next to the title (020-3): the save of its texts first, then the item in every language. */
+const status = computed(() => itemStatus({
+  save: screen.documentSaveState.value,
+  // While another document or language loads, the one still on screen says nothing about it.
+  document: documentCurrent.value ? screen.document.value : null,
+  item: documentCurrent.value ? openItem.value : null,
+  known: screen.draftsStatus.value === 'ready',
+}))
 
 const STATUS_ICONS: Record<NonNullable<typeof status.value>, string> = {
-  published: 'lucide:circle-check',
-  draft: 'lucide:circle-dot',
+  live: 'lucide:circle-check',
+  changes: 'lucide:circle-dot',
+  offSite: 'lucide:circle-dashed',
   saving: 'lucide:loader',
   error: 'lucide:circle-alert',
   conflict: 'lucide:circle-alert',
-  unpublished: 'lucide:circle-dashed',
-  untranslated: 'lucide:circle-dashed',
 }
 
-function statusHint(value: NonNullable<typeof status.value>): string | undefined {
-  return value === 'published' || value === 'draft' || value === 'unpublished' || value === 'untranslated'
-    ? t(`cms.texts.statusHint.${value}`)
-    : undefined
+/** A language as a confirmation names it: a hidden one says so. */
+function languageLabel(code: string) {
+  const name = languageName(code)
+  return languages.value.find(language => language.code === code)?.active === false ? t('cms.texts.hiddenLanguage', { name }) : name
 }
+
+/** The tooltip of the status: the languages with changes (not listed next to the title). */
+const statusHint = computed(() => {
+  const value = status.value
+
+  if (value === 'changes') {
+    const codes = openItem.value?.locales ?? (screen.document.value?.draftUpdatedAt ? [locale.value] : [])
+    // An editor's changes wait for an owner or admin (020-4).
+    return t(canPublish.value ? 'cms.texts.itemStatusHint.changes' : 'cms.texts.itemStatusHint.changesAwaiting', { languages: codes.map(languageLabel).join(', ') })
+  }
+
+  return value === 'live' || value === 'offSite' ? t(`cms.texts.itemStatusHint.${value}`) : null
+})
+
+/**
+ * An entry not on the site (never published in its original, or taken off):
+ * Texts can never save it to the site, so it offers no "Save to site" — the
+ * status says why and Edit Mode is where it is published (020-3).
+ */
+const itemOffSite = computed(() => screen.document.value?.kind === 'entry'
+  && (Boolean(screen.document.value.archived) || openItem.value?.live === false))
+
+/** The open item has unpublished changes in some language. */
+const itemHasChanges = computed(() => documentCurrent.value && Boolean(openItem.value || screen.document.value?.draftUpdatedAt))
+
+/**
+ * The drafts of the item can be dropped here: the published texts show again.
+ * Before the question the item's preview says whether the server would refuse
+ * it (changes other than texts, an entry never published); it checks every
+ * Discard anyway.
+ */
+const canDiscard = computed(() => canPublish.value && !readOnlyReason.value && itemHasChanges.value
+  // An entry never on the site has nothing to go back to: it is deleted, not discarded.
+  && !(screen.document.value?.kind === 'entry' && !screen.document.value.archived && openItem.value?.live === false))
 
 /** Site texts keep their history here (pages and entries in their editor). */
-const canRestore = computed(() => screen.document.value?.kind === 'texts' && canEdit.value && !readOnlyReason.value)
+const canRestore = computed(() => screen.document.value?.kind === 'texts' && canPublish.value && !readOnlyReason.value)
 
 // ── Discard / Restore ────────────────────────────────────────────────
 
 const discardOpen = ref(false)
 const discarding = ref(false)
+const preparingDiscard = ref(false)
+/**
+ * The item as the server has it when the question opened (020-1): Discard
+ * drops the drafts of every language, so the question names them, how much
+ * each changes and whether other people's work is among them, and the
+ * discard is confirmed with this marker.
+ */
+const discardPreview = shallowRef<CmsItemPreview | null>(null)
+const discardLanguages = computed(() => (discardPreview.value?.locales ?? [])
+  .filter(language => language.draftUpdatedAt)
+  .map(language => ({ name: languageName(language.locale), changes: language.changes ?? 0, mine: language.draftMine })))
+const discardOthers = computed(() => discardLanguages.value.some(language => !language.mine))
 
-/** Discards the draft of this language of the open document (texts only, C-119). */
+/**
+ * Opens the question once the texts are saved. Discard here is for drafts
+ * that change texts only: changes of images or structure in any language are
+ * discarded in the editor, and an entry never published has no Discard (it is
+ * deleted). The server checks the same again.
+ */
+async function openDiscard() {
+  preparingDiscard.value = true
+
+  try {
+    const preview = await screen.previewOpenItem()
+
+    if (!preview?.marker) {
+      toasts.toast(t('cms.texts.reasons.not_found'), { tone: 'error' })
+    } else if (preview.locales.some(language => language.otherChanges)) {
+      toasts.toast(t('cms.texts.discardRefused.other_changes'), { tone: 'error' })
+    } else if (preview.kind === 'entry' && !preview.originalPublished) {
+      toasts.toast(t('cms.texts.discardRefused.entry_initial_draft'), { tone: 'error' })
+    } else if (!preview.locales.some(language => language.draftUpdatedAt)) {
+      toasts.toast(t('cms.texts.reasons.no_draft'))
+    } else {
+      discardPreview.value = preview
+      discardOpen.value = true
+    }
+  } catch (cause) {
+    toasts.toast(screen.isUnsavedTexts(cause) ? t('cms.texts.unsavedFirst') : t(adminErrorKey(cause)), { tone: 'error' })
+  } finally {
+    preparingDiscard.value = false
+  }
+}
+
+/** Discards the drafts of every language of the open document (texts only, C-119, 020-1). */
 async function discard() {
+  const marker = discardPreview.value?.marker
+
+  if (!marker) {
+    return
+  }
+
   discarding.value = true
 
   try {
-    const result = await screen.discardOpen()
+    const result = await screen.discardOpen(marker)
 
     if (result?.status === 'discarded') {
       toasts.toast(t('cms.texts.discarded'), { tone: 'success' })
@@ -546,38 +614,101 @@ async function discard() {
 
 const restoreOpen = ref(false)
 const restoring = ref(false)
-const revisions = ref<{ id: string, createdAt: string }[]>([])
+/** The history of the group (020-7): versions of every language, newest first. */
+const groupVersions = shallowRef<CmsItemVersion[]>([])
+const groupTotal = ref(0)
+const loadingMoreVersions = ref(false)
 const chosenRevision = ref<string | null>(null)
-/** The group has a draft in this language: Restore replaces it, after a confirmation. */
-const restoreReplaces = computed(() => Boolean(screen.document.value?.draftUpdatedAt))
+/**
+ * The group as the server has it when the dialog opened (020-1): a version
+ * restores every language it holds, so the question says which, whose drafts
+ * it replaces (after a confirmation), which stay and which were deleted; Restore
+ * carries this marker.
+ */
+const restorePreview = shallowRef<CmsItemPreview | null>(null)
 const restoreConfirmed = ref(false)
+/** What the site shows now: a version, or (old history only) the newest revision of each language. */
+const currentVersions = computed(() => groupVersions.value.filter(version => version.current))
+const chosenVersion = computed(() => groupVersions.value.find(version => version.revision === chosenRevision.value) ?? null)
+const groupRestorePlan = computed(() => (chosenVersion.value && restorePreview.value ? restorePlan(chosenVersion.value, restorePreview.value) : null))
+const restoreReplaces = computed(() => (groupRestorePlan.value?.replaced.length ?? 0) > 0)
+
+function versionLanguages(codes: readonly string[]) {
+  return codes.map(languageLabel).join(', ')
+}
+
+/** A row of the history as a choice: when · languages · who · from where. */
+function versionLabel(version: CmsItemVersion) {
+  const parts = [revisionDate(version.createdAt), version.legacy ? t('cms.editor.history.legacy', { language: versionLanguages(version.locales) }) : versionLanguages(version.locales)]
+
+  if (version.author) {
+    parts.push(version.author)
+  }
+
+  if (version.source === 'csv' || version.source === 'texts') {
+    parts.push(t(`cms.editor.history.source.${version.source}`))
+  }
+
+  return parts.join(' · ')
+}
 
 async function openRestore() {
   chosenRevision.value = null
   restoreConfirmed.value = false
-  revisions.value = []
+  groupVersions.value = []
+  groupTotal.value = 0
+  restorePreview.value = null
   restoreOpen.value = true
 
   try {
-    revisions.value = await screen.groupRevisions()
+    const [page, preview] = await Promise.all([screen.groupVersions(), screen.previewOpenItem()])
+    groupVersions.value = page.versions
+    groupTotal.value = page.total
+    restorePreview.value = preview
   } catch (cause) {
-    toasts.toast(t(adminErrorKey(cause)), { tone: 'error' })
+    toasts.toast(screen.isUnsavedTexts(cause) ? t('cms.texts.unsavedFirst') : t(adminErrorKey(cause)), { tone: 'error' })
   }
 }
+
+async function moreVersions() {
+  const last = groupVersions.value.at(-1)
+
+  if (!last || loadingMoreVersions.value) {
+    return
+  }
+
+  loadingMoreVersions.value = true
+
+  try {
+    const page = await screen.groupVersions(last)
+    groupVersions.value = mergeVersions(groupVersions.value, page.versions)
+    groupTotal.value = page.total
+  } catch (cause) {
+    toasts.toast(t(adminErrorKey(cause)), { tone: 'error' })
+  } finally {
+    loadingMoreVersions.value = false
+  }
+}
+
+watch(chosenRevision, () => {
+  restoreConfirmed.value = false
+})
 
 function revisionDate(value: string) {
   return new Date(value).toLocaleString(adminLocale.value, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 async function restore() {
-  if (!chosenRevision.value || (restoreReplaces.value && !restoreConfirmed.value)) {
+  const marker = restorePreview.value?.marker
+
+  if (!chosenRevision.value || !marker || !groupRestorePlan.value?.restored.length || (restoreReplaces.value && !restoreConfirmed.value)) {
     return
   }
 
   restoring.value = true
 
   try {
-    await screen.restoreGroup(chosenRevision.value, restoreReplaces.value)
+    await screen.restoreGroup(chosenRevision.value, restoreReplaces.value, marker)
     restoreOpen.value = false
     toasts.toast(t('cms.texts.restored'), { tone: 'success' })
   } catch (cause) {
@@ -624,81 +755,148 @@ function scanOpenType(type: string | null) {
 
 watch(openType, scanOpenType)
 
-// ── Review changes: one dialog for every unpublished document (019) ──
+// ── Save to site (020-3) ─────────────────────────────────────────────
+//
+// An item goes on the site whole, in every language (020-1). One action,
+// confirmed: "Save changes to site" lists every item with changes, whatever
+// the language shown, the search or the open group; the person picks which go
+// (all ready ones by default). A confirmation publishes only with the markers
+// of the previews it showed (C-7, `review-previews.ts`): while they load or
+// after they failed nothing can be confirmed; a refusal as changed reads them
+// again and waits for a new confirmation.
 
-const publishOpen = ref(false)
-const preparing = ref(false)
-const publishing = ref(false)
-const chosen = reactive<Record<string, boolean>>({})
-const reviewTab = ref<'ready' | 'blocked'>('ready')
+/** The query of a selection (?doc=…). */
+function docOf(value: Selection): string {
+  return value.view === 'page' || value.view === 'texts'
+    ? `${value.view}:${value.key}`
+    : value.view === 'type' ? `type:${value.type}` : `entry:${value.type}:${value.id}`
+}
 
-// Which drafts the Texts screen can publish is the server's answer (`publishReason`).
-const publishable = computed(() => screen.drafts.value.filter(draft => draft.publishReason === null))
-const blocked = computed(() => screen.drafts.value.filter(draft => draft.publishReason !== null))
-const chosenDrafts = computed(() => publishable.value.filter(draft => chosen[targetKey(draft.target)]))
-/** The count is shown only when the list is this language's latest answer (not while it loads or after a failure). */
+/** Opens a text of an item in a language, focused: where a gap is translated. */
+function goToText(target: CmsTextsTarget, language: string, address: string | null) {
+  const next = selectionOf(target)
+  revealGroup(next)
+  focusAddress.value = null
+  // The address waits for the new route: before it, the document and language
+  // still on screen would match and take the focus.
+  void router.replace({ query: { ...route.query, doc: docOf(next), locale: language === defaultLocale.value ? undefined : language } })
+    .then(() => {
+      focusAddress.value = address
+    })
+}
+
+function blurActive() {
+  if (document.activeElement instanceof HTMLElement) {
+    document.activeElement.blur()
+  }
+}
+
+/** The editor of an item this screen cannot save; site texts have none. */
+function itemEditorLink(target: CmsTextsTarget, entryType: string | null) {
+  if ('page' in target) {
+    return documentEditorLink({ view: 'page', key: target.page })
+  }
+
+  const type = 'entry' in target ? (target.type || entryType) : null
+  return 'entry' in target && type ? documentEditorLink({ view: 'entry', type, id: target.entry }) : null
+}
+
+function itemLabel(draft: CmsItemDraft | null, target: CmsTextsTarget) {
+  if ('texts' in target) {
+    return humanize(draft?.label ?? target.texts)
+  }
+
+  if ('page' in target) {
+    return pageItems.value.find(page => page.key === target.page)?.label ?? draft?.label ?? target.page
+  }
+
+  return draft?.label || t('cms.texts.untitled')
+}
+
+function itemKind(target: CmsTextsTarget) {
+  return 'entry' in target
+    ? typeItems.value.find(type => type.key === target.type)?.label ?? target.type
+    : 'page' in target ? t('cms.texts.kindPage') : t('cms.texts.siteTexts')
+}
+
+/** Why an item stays in drafts. */
+function blockText(block: TextsItemBlock, preview: CmsItemPreview) {
+  return block === 'open_in_editor' && preview.openBy
+    ? t('cms.texts.save.short.openBy', { name: preview.openBy })
+    : t(`cms.texts.save.short.${block}`)
+}
+
+/** The languages of a preview whose drafts go on the site. */
+function draftedLocales(preview: CmsItemPreview | null | undefined) {
+  return (preview?.locales ?? []).filter(language => language.draftUpdatedAt)
+}
+
+// ── Every item with changes ──
+
+const saveAllOpen = ref(false)
+const preparingAll = ref(false)
+const savingAll = ref(false)
+let allSession = 0
+
+/** The count is shown only when the list is the latest answer (not while it loads or after a failure). */
 const draftsKnown = computed(() => screen.draftsStatus.value === 'ready')
 
-const reviewButton = computed(() => draftsKnown.value && screen.drafts.value.length > 0
-  ? t('cms.texts.reviewChanges', { count: formatCount(screen.drafts.value.length) })
-  : t('cms.texts.reviewChangesNone'))
+const saveAllButton = computed(() => draftsKnown.value && screen.drafts.value.length > 0
+  ? t('cms.texts.save.all', { count: formatCount(screen.drafts.value.length) })
+  : t('cms.texts.save.allNone'))
 
 /** Off only when it is known there is nothing: no drafts and no text still saving into one. */
-const reviewDisabled = computed(() => draftsKnown.value && screen.drafts.value.length === 0 && screen.saveState.value === 'saved')
+const saveAllDisabled = computed(() => draftsKnown.value && screen.drafts.value.length === 0 && screen.saveState.value === 'saved')
 
-const allChosen = computed({
-  get: () => publishable.value.length > 0 && chosenDrafts.value.length === publishable.value.length,
-  set: (value: boolean) => {
-    for (const draft of publishable.value) {
-      chosen[targetKey(draft.target)] = value
-    }
-  },
+const order = computed(() => languages.value.map(language => language.code))
+/** Every item the review read: the ready ones are listed with a checkbox, the others stay in drafts. */
+const summary = computed(() => saveSummary([...screen.review.previews.value.values()], order.value))
+/** The ready items the person chose (the first reading of the question chooses them all). */
+const saveChoice = createSaveSelection()
+const chosen = computed(() => summary.value.ready.filter(preview => saveChoice.has(itemTargetKey(preview.target))))
+const chosenTargets = computed(() => chosen.value.map(preview => preview.target))
+/** The counters and warnings of the dialog count only the chosen items. */
+const chosenSummary = computed(() => saveSummary(chosen.value, order.value))
+const everythingBox = computed(() => ({
+  checked: chosen.value.length > 0 && chosen.value.length === summary.value.ready.length,
+  indeterminate: chosen.value.length > 0 && chosen.value.length < summary.value.ready.length,
+}))
+/** Can be confirmed: every preview loaded, something is chosen, each chosen with the marker shown. */
+const allReady = computed(() => screen.review.status.value === 'ready' && chosenTargets.value.length > 0
+  && screen.review.confirmed(chosenTargets.value) !== null)
+
+function setChosen(target: CmsTextsTarget, on: boolean) {
+  saveChoice.set([itemTargetKey(target)], on)
+}
+
+function setEverything(on: boolean) {
+  saveChoice.set(summary.value.ready.map(preview => itemTargetKey(preview.target)), on)
+}
+
+// Only the first reading of a question chooses every ready item; a reading
+// again (after `changed` or a failure) keeps what the person chose (C-1).
+watch(() => screen.review.status.value, (status) => {
+  if (status === 'ready') {
+    saveChoice.seed(summary.value.ready.map(preview => itemTargetKey(preview.target)))
+  }
 })
-
-const someChosen = computed(() => chosenDrafts.value.length > 0 && chosenDrafts.value.length < publishable.value.length)
-
-/** The editor of a draft this screen cannot publish; site texts have none. */
-function draftEditorLink(draft: CmsTextsDraft) {
-  if ('page' in draft.target) {
-    return documentEditorLink({ view: 'page', key: draft.target.page })
-  }
-
-  return 'entry' in draft.target && draft.entryType
-    ? documentEditorLink({ view: 'entry', type: draft.entryType, id: draft.target.entry })
-    : null
-}
-
-function draftLabel(draft: CmsTextsDraft) {
-  if (draft.kind === 'texts') {
-    return humanize(draft.label ?? '')
-  }
-
-  if (draft.kind === 'page') {
-    return pageItems.value.find(page => 'page' in draft.target && page.key === draft.target.page)?.label ?? draft.label ?? ''
-  }
-
-  return draft.label || t('cms.texts.untitled')
-}
-
-function draftKind(draft: CmsTextsDraft) {
-  return draft.kind === 'entry'
-    ? typeItems.value.find(type => type.key === draft.entryType)?.label ?? draft.entryType
-    : draft.kind === 'page' ? t('cms.texts.kindPage') : t('cms.texts.siteTexts')
-}
+/** The review is read and no item can go: only Close (a person who unchecked everything keeps the disabled button). */
+const nothingReady = computed(() => screen.review.status.value === 'ready' && summary.value.ready.length === 0)
+/** The list of items and its previews are read again: shown as a check, never as a failure. */
+const retryingAll = ref(false)
+const allChecking = computed(() => retryingAll.value || screen.review.status.value === 'loading')
+const allStale = computed(() => !savingAll.value && !retryingAll.value && (screen.review.status.value === 'error' || screen.review.status.value === 'idle'))
 
 /**
- * Opens the dialog once every text is saved: the active field is blurred, the
- * autosave settles, the drafts reload. A text that failed or is in conflict
- * stops here, so Publish never goes out without it.
+ * Opens the question once every text is saved: the active field is blurred,
+ * the autosave settles, the list of items reloads. A text that failed or is
+ * in conflict stops here, so nothing goes out without it.
  */
-async function openReview() {
-  preparing.value = true
+async function openSaveAll() {
+  preparingAll.value = true
 
   try {
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur()
-    }
-
+    blurActive()
     const unsaved = await screen.settle()
 
     if (unsaved.length > 0) {
@@ -711,73 +909,128 @@ async function openReview() {
       return
     }
 
-    for (const key of Object.keys(chosen)) {
-      Reflect.deleteProperty(chosen, key)
-    }
-
-    // Every document that can be published is chosen at first.
-    for (const draft of publishable.value) {
-      chosen[targetKey(draft.target)] = true
-    }
-
-    reviewTab.value = initialReviewTab(publishable.value.length, blocked.value.length)
-    publishOpen.value = true
+    allSession++
+    saveChoice.start()
+    saveAllOpen.value = true
+    void screen.previewAll()
   } catch (cause) {
     toasts.toast(t(adminErrorKey(cause)), { tone: 'error' })
   } finally {
-    preparing.value = false
+    preparingAll.value = false
   }
 }
 
-// The lists change under the open dialog (a publish, a refresh): a tab left empty gives way to the other.
-watch([() => publishable.value.length, () => blocked.value.length], ([ready, other]) => {
-  if ((reviewTab.value === 'ready' && ready === 0 && other > 0) || (reviewTab.value === 'blocked' && other === 0)) {
-    reviewTab.value = initialReviewTab(ready, other)
+/** The list of items first (one may be gone or changed), then its previews. */
+async function retryAll() {
+  retryingAll.value = true
+
+  try {
+    await screen.loadDrafts().catch(() => undefined)
+    await screen.previewAll()
+  } finally {
+    retryingAll.value = false
+  }
+}
+
+// Closing the question spends its previews: the next one reads them again.
+watch(saveAllOpen, (open) => {
+  if (!open) {
+    screen.review.reset()
   }
 })
 
-/** Arrow keys move between the two tabs (the WAI-ARIA tabs pattern). */
-function onTabKey(event: KeyboardEvent) {
-  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'Home' && event.key !== 'End') {
+async function saveAll() {
+  const targets = chosenTargets.value
+
+  if (targets.length === 0 || !allReady.value) {
     return
   }
 
-  event.preventDefault()
-  reviewTab.value = reviewTab.value === 'ready' ? 'blocked' : 'ready'
-  void nextTick(() => document.getElementById(`texts-review-tab-${reviewTab.value}`)?.focus())
-}
-
-async function publish() {
-  const list = chosenDrafts.value
-
-  if (list.length === 0) {
-    return
-  }
-
-  publishing.value = true
+  const session = allSession
+  savingAll.value = true
 
   try {
-    const results = await screen.publish(list)
-    const published = results.filter(result => result.status === 'published').length
-    const skipped = results
-      .filter(result => result.status === 'skipped')
-      .map(result => draftLabel(list.find(draft => targetKey(draft.target) === targetKey(result.target)) ?? list[0]!))
+    const { results, interrupted } = await screen.publishAll(targets)
+    const went = results.filter(result => result.status === 'published')
+    const here = session === allSession && saveAllOpen.value
 
-    publishOpen.value = false
+    // What went is not chosen again when the question is read again.
+    saveChoice.forget(went.map(result => itemTargetKey(result.target)))
 
     if (screen.refreshFailed.value) {
       toasts.toast(t('cms.texts.refreshFailed'), { tone: 'error' })
     }
 
+    // Cut short (C-4): what went, what did not, what is not known. Never "failed"
+    // when some of it is on the site. The rest is not sent again without the
+    // person: the question is read again for a new confirmation.
+    if (interrupted) {
+      const unknown = interrupted.unknown ? interrupted.failed.length : 0
+      const notSaved = results.length - went.length + (interrupted.unknown ? 0 : interrupted.failed.length) + interrupted.unsent.length
+
+      toasts.toast(went.length === 0 && unknown === 0
+        ? t(adminErrorKey(interrupted.error))
+        : [
+            t('cms.texts.save.saved', { count: formatCount(went.length) }),
+            notSaved > 0 ? t('cms.texts.save.notSaved', { count: formatCount(notSaved) }) : '',
+            unknown > 0 ? t('cms.texts.save.unknown', { count: formatCount(unknown) }) : '',
+          ].filter(Boolean).join(' '),
+      { tone: 'error' })
+
+      if (here) {
+        void retryAll()
+      }
+
+      return
+    }
+
+    // Something changed since the person looked: what changed did not go. The
+    // question stays open with new previews, to be confirmed again.
+    const changed = results.filter(result => result.reason === 'changed' || result.reason === 'version_conflict').length
+
+    if (changed > 0) {
+      // One message: how many went, how many need a new confirmation.
+      toasts.toast(went.length > 0
+        ? t('cms.texts.save.savedChanged', { count: formatCount(went.length), changed: formatCount(changed) })
+        : t('cms.texts.reviewChanged'),
+      { tone: went.length > 0 ? 'neutral' : 'error' })
+
+      if (here) {
+        void retryAll()
+      }
+
+      return
+    }
+
+    const skipped = results
+      .filter(result => result.status === 'skipped')
+      .map(result => itemLabel(screen.draftOf(result.target), result.target))
+
+    if (here) {
+      saveAllOpen.value = false
+    }
+
     toasts.toast(skipped.length > 0
-      ? t('cms.texts.publishedSkipped', { published, skipped: skipped.join(', ') })
-      : t('cms.texts.published', { published, name: languageName(locale.value) }),
+      ? t('cms.texts.save.savedSkipped', { count: formatCount(went.length), skipped: skipped.join(', ') })
+      : t('cms.texts.save.saved', { count: formatCount(went.length) }),
     { tone: skipped.length > 0 ? 'neutral' : 'success' })
   } catch (cause) {
     toasts.toast(t(adminErrorKey(cause)), { tone: 'error' })
+
+    // Still the same question: its previews are spent, read them again for a new confirmation.
+    if (session === allSession && saveAllOpen.value) {
+      void retryAll()
+    }
   } finally {
-    publishing.value = false
+    savingAll.value = false
   }
+}
+
+/** A blocked item with gaps: the question closes and its first gap opens. */
+function translateItem(preview: CmsItemPreview) {
+  const gap = preview.gaps.find(item => item.count > 0)
+  saveAllOpen.value = false
+  goToText(preview.target, gap?.locale ?? locale.value, gap?.addresses[0] ?? null)
 }
 
 // ── Translation file (010c-4) ────────────────────────────────────────
@@ -792,9 +1045,9 @@ const translationLanguages = computed(() => languages.value
 // No Field column (019): the original and the translation share the width; the original is one column.
 /**
  * A clean import: the screen shows the language imported into, and a toast
- * leads to Review changes (an import with anything to look at keeps its report).
+ * says what it did (an import with anything to look at keeps its report).
  */
-function onImported(result: { locale: string, count: number }) {
+function onImported(result: { locale: string, count: number, published: number }) {
   if (result.locale !== locale.value) {
     locale.value = result.locale
   }
@@ -806,10 +1059,13 @@ function onImported(result: { locale: string, count: number }) {
     return
   }
 
-  toasts.toast(t('cms.texts.file.imported', { count: formatCount(result.count), name }), {
-    tone: 'success',
-    action: canPublish.value ? { label: t('cms.texts.reviewChangesNone'), run: () => void openReview() } : undefined,
-  })
+  // Imported and saved to the site (020-6): said with how many documents went.
+  if (result.published > 0) {
+    toasts.toast(t('cms.texts.file.importedPublished', { count: formatCount(result.count), name, published: formatCount(result.published) }), { tone: 'success' })
+    return
+  }
+
+  toasts.toast(t('cms.texts.file.imported', { count: formatCount(result.count), name }), { tone: 'success' })
 }
 
 const columns = computed(() => translating.value ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)')
@@ -887,11 +1143,11 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
               class="texts__release"
               variant="primary"
               size="sm"
-              :disabled="reviewDisabled"
-              :loading="preparing"
-              @click="openReview"
+              :disabled="saveAllDisabled"
+              :loading="preparingAll"
+              @click="openSaveAll"
             >
-              {{ reviewButton }}
+              {{ saveAllButton }}
             </AdminButton>
           </template>
         </div>
@@ -1119,14 +1375,18 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
                   class="texts-doc__status"
                   :class="status ? `texts-doc__status--${status}` : undefined"
                   role="status"
-                  :title="status ? statusHint(status) : undefined"
+                  :tabindex="statusHint ? 0 : undefined"
                 >
                   <template v-if="status">
                     <Icon
                       :name="STATUS_ICONS[status]"
                       aria-hidden="true"
                     />
-                    {{ t(`cms.texts.status.${status}`) }}
+                    {{ t(`cms.texts.itemStatus.${status}`) }}
+                    <span
+                      v-if="statusHint"
+                      class="texts-doc__tip"
+                    >{{ statusHint }}</span>
                     <button
                       v-if="status === 'error' && screen.documentRetryable.value"
                       type="button"
@@ -1143,7 +1403,8 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
                   v-if="canDiscard"
                   type="button"
                   class="texts__link"
-                  @click="discardOpen = true"
+                  :loading="preparingDiscard"
+                  @click="openDiscard"
                 >
                   <Icon
                     name="lucide:undo-2"
@@ -1289,7 +1550,7 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
             </div>
 
             <p class="texts__hint">
-              {{ t('cms.texts.autosaveHint') }}
+              {{ t(!canPublish ? 'cms.texts.autosaveHintEditor' : itemOffSite ? 'cms.texts.autosaveHintOffSite' : 'cms.texts.autosaveHint') }}
             </p>
           </template>
         </main>
@@ -1319,10 +1580,24 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
 
     <AdminDialog
       v-model:open="discardOpen"
-      :title="t('cms.texts.discardTitle', { name: documentTitle, language: languageName(locale) })"
+      :title="t('cms.texts.discardTitle', { name: documentTitle })"
     >
       <p class="texts-dialog__text">
         {{ t('cms.texts.discardText') }}
+      </p>
+      <ul class="texts-dialog__list">
+        <li
+          v-for="language in discardLanguages"
+          :key="language.name"
+        >
+          {{ t('cms.texts.discardLanguage', { language: language.name, count: formatCount(language.changes) }) }}
+        </li>
+      </ul>
+      <p
+        v-if="discardOthers"
+        class="texts-dialog__text texts-dialog__warning"
+      >
+        {{ t('cms.texts.discardOthers') }}
       </p>
       <template #footer>
         <AdminButton
@@ -1345,28 +1620,61 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
 
     <AdminDialog
       v-model:open="restoreOpen"
-      :title="t('cms.texts.restoreTitle', { name: documentTitle, language: languageName(locale) })"
+      :title="t('cms.texts.restoreTitle', { name: documentTitle })"
     >
       <p class="texts-dialog__text">
         {{ t('cms.texts.restoreText') }}
       </p>
       <p
-        v-if="revisions.length === 0"
+        v-if="groupVersions.length === 0"
         class="texts-dialog__text"
       >
         {{ t('cms.texts.noRevisions') }}
       </p>
-      <AdminRadioGroup
-        v-else
-        v-model="chosenRevision"
-        :label="t('cms.texts.restoreChoose')"
-        :options="revisions.map(revision => ({ value: revision.id, label: revisionDate(revision.createdAt) }))"
-      />
+      <template v-else>
+        <p
+          v-if="currentVersions.length > 0"
+          class="texts-dialog__text"
+        >
+          {{ t('cms.texts.restoreCurrent', { version: currentVersions.map(versionLabel).join('; ') }) }}
+        </p>
+        <AdminRadioGroup
+          v-model="chosenRevision"
+          :label="t('cms.texts.restoreChoose')"
+          :options="groupVersions.filter(version => !version.current).map(version => ({ value: version.revision, label: versionLabel(version) }))"
+        />
+        <button
+          v-if="groupVersions.length < groupTotal"
+          type="button"
+          class="texts__link"
+          :disabled="loadingMoreVersions"
+          @click="moreVersions"
+        >
+          {{ t('cms.editor.history.more', { shown: groupVersions.length, total: groupTotal }) }}
+        </button>
+      </template>
+      <ul
+        v-if="groupRestorePlan"
+        class="texts-dialog__list"
+      >
+        <li v-if="groupRestorePlan.restored.length > 0">
+          {{ t('cms.editor.history.plan.restored', { languages: versionLanguages(groupRestorePlan.restored) }) }}
+        </li>
+        <li v-else>
+          {{ t('cms.editor.history.nothingToRestore', { languages: versionLanguages(groupRestorePlan.skipped) }) }}
+        </li>
+        <li v-if="groupRestorePlan.untouched.length > 0">
+          {{ t('cms.editor.history.plan.untouched', { languages: versionLanguages(groupRestorePlan.untouched) }) }}
+        </li>
+        <li v-if="groupRestorePlan.restored.length > 0 && groupRestorePlan.skipped.length > 0">
+          {{ t('cms.editor.history.plan.skipped', { languages: versionLanguages(groupRestorePlan.skipped) }) }}
+        </li>
+      </ul>
       <AdminCheckbox
-        v-if="restoreReplaces && revisions.length > 0"
+        v-if="restoreReplaces"
         v-model="restoreConfirmed"
         class="texts-dialog__confirm"
-        :label="t('cms.texts.restoreReplaces')"
+        :label="t('cms.texts.restoreReplaces', { languages: versionLanguages(groupRestorePlan?.replaced ?? []) })"
       />
       <template #footer>
         <AdminButton
@@ -1379,7 +1687,7 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
         <AdminButton
           variant="primary"
           size="md"
-          :disabled="!chosenRevision || (restoreReplaces && !restoreConfirmed)"
+          :disabled="!chosenRevision || !restorePreview?.marker || !groupRestorePlan?.restored.length || (restoreReplaces && !restoreConfirmed)"
           :loading="restoring"
           @click="restore"
         >
@@ -1389,140 +1697,158 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
     </AdminDialog>
 
     <AdminDialog
-      v-model:open="publishOpen"
-      :title="t('cms.texts.unpublishedTitle')"
+      v-model:open="saveAllOpen"
+      :title="t('cms.texts.save.allTitle')"
+      :persistent="savingAll"
     >
-      <div class="review">
-        <div class="review__top">
-          <p class="review__summary">
-            {{ t('cms.texts.unpublishedSummary', { language: languageName(locale), count: formatCount(screen.drafts.value.length) }) }}
-          </p>
-          <div
-            v-if="publishable.length > 0 && blocked.length > 0"
-            class="review__tabs"
-            role="tablist"
-            :aria-label="t('cms.texts.tabs')"
-            @keydown="onTabKey"
+      <div class="save">
+        <p
+          v-if="allChecking"
+          class="save__line"
+          role="status"
+        >
+          {{ t('cms.texts.reviewLoading') }}
+        </p>
+        <div
+          v-else-if="allStale"
+          class="save__problem"
+          role="alert"
+        >
+          <span>{{ t('cms.texts.reviewFailed') }}</span>
+          <AdminButton
+            variant="secondary"
+            size="sm"
+            @click="retryAll"
           >
-            <button
-              v-for="tab in (['ready', 'blocked'] as const)"
-              :id="`texts-review-tab-${tab}`"
-              :key="tab"
-              type="button"
-              role="tab"
-              class="review__tab"
-              :aria-selected="reviewTab === tab"
-              :tabindex="reviewTab === tab ? 0 : -1"
-              :aria-controls="`texts-review-panel-${tab}`"
-              @click="reviewTab = tab"
+            {{ t('cms.texts.reviewRetry') }}
+          </AdminButton>
+        </div>
+        <template v-else-if="screen.review.status.value === 'ready'">
+          <template v-if="summary.ready.length > 0">
+            <dl class="save__stats">
+              <div class="save__stat">
+                <dt>{{ t('cms.texts.save.stats.documents') }}</dt>
+                <dd>{{ formatCount(chosen.length) }}</dd>
+              </div>
+              <div class="save__stat">
+                <dt>{{ t('cms.texts.save.stats.changes') }}</dt>
+                <dd>{{ formatCount(chosenSummary.changes) }}</dd>
+              </div>
+              <div class="save__stat save__stat--wide">
+                <dt>{{ t('cms.texts.save.stats.languages') }}</dt>
+                <dd>{{ chosenSummary.locales.map(languageLabel).join(', ') || '—' }}</dd>
+              </div>
+            </dl>
+            <p
+              v-if="chosenSummary.others"
+              class="save__line save__line--warning"
             >
-              {{ tab === 'ready' ? t('cms.texts.tabReady', { count: publishable.length }) : t('cms.texts.tabBlocked', { count: blocked.length }) }}
-            </button>
-          </div>
+              {{ t('cms.texts.save.others') }}
+            </p>
+            <AdminCheckbox
+              :model-value="everythingBox.checked"
+              :indeterminate="everythingBox.indeterminate"
+              :label="t('cms.texts.file.selectAll')"
+              :disabled="savingAll"
+              @update:model-value="setEverything($event)"
+            />
+            <ul class="save__rows save__rows--ready">
+              <li
+                v-for="preview in summary.ready"
+                :key="itemTargetKey(preview.target)"
+                class="save__row save__row--go"
+              >
+                <AdminCheckbox
+                  class="save__name"
+                  :model-value="saveChoice.has(itemTargetKey(preview.target))"
+                  :label="itemLabel(screen.draftOf(preview.target), preview.target)"
+                  :disabled="savingAll"
+                  @update:model-value="setChosen(preview.target, $event)"
+                />
+                <span class="save__muted">{{ itemKind(preview.target) }} · {{ draftedLocales(preview).map(language => t('cms.texts.save.languageShort', { language: languageLabel(language.locale), count: formatCount(language.changes ?? 0) })).join(', ') }}</span>
+              </li>
+            </ul>
+          </template>
           <p
             v-else
-            class="review__heading"
+            class="save__line"
           >
-            {{ publishable.length > 0 ? t('cms.texts.tabReady', { count: publishable.length }) : t('cms.texts.tabBlocked', { count: blocked.length }) }}
+            {{ t('cms.texts.save.nothingReady') }}
           </p>
-          <div
-            v-if="reviewTab === 'ready' && publishable.length > 1"
-            class="review__select"
+          <details
+            v-if="summary.blocked.length > 0"
+            class="save__stay"
+            :open="summary.ready.length === 0"
           >
-            <AdminCheckbox
-              v-model="allChosen"
-              :indeterminate="someChosen"
-              :label="t('cms.texts.selectAll')"
-            />
-            <span class="review__count">{{ t('cms.texts.selectedCount', { count: chosenDrafts.length, total: publishable.length }) }}</span>
-          </div>
-          <p
-            v-if="reviewTab === 'blocked'"
-            class="review__note"
-          >
-            {{ t('cms.texts.blockedNote') }}
-          </p>
-        </div>
-
-        <ul
-          v-show="reviewTab === 'ready'"
-          id="texts-review-panel-ready"
-          class="review__list"
-          :role="publishable.length > 0 && blocked.length > 0 ? 'tabpanel' : undefined"
-          :aria-labelledby="publishable.length > 0 && blocked.length > 0 ? 'texts-review-tab-ready' : undefined"
-        >
-          <li
-            v-for="draft in publishable"
-            :key="targetKey(draft.target)"
-            class="review__item"
-          >
-            <label class="review__choice">
-              <input
-                v-model="chosen[targetKey(draft.target)]"
-                type="checkbox"
+            <summary>
+              {{ t('cms.texts.save.stay', { count: formatCount(summary.blocked.length) }) }}
+              <Icon
+                name="lucide:chevron-down"
+                class="cms-disclosure"
+                aria-hidden="true"
+              />
+            </summary>
+            <ul class="save__rows">
+              <li
+                v-for="item in summary.blocked"
+                :key="itemTargetKey(item.preview.target)"
+                class="save__row"
               >
-              <span class="review__doc">
                 <span
-                  class="review__name"
-                  :title="draftLabel(draft)"
-                >{{ draftLabel(draft) }}</span>
-                <span class="review__kind">{{ draftKind(draft) }}</span>
-              </span>
-            </label>
-          </li>
-        </ul>
-
-        <ul
-          v-show="reviewTab === 'blocked'"
-          id="texts-review-panel-blocked"
-          class="review__list"
-          :role="publishable.length > 0 && blocked.length > 0 ? 'tabpanel' : undefined"
-          :aria-labelledby="publishable.length > 0 && blocked.length > 0 ? 'texts-review-tab-blocked' : undefined"
-        >
-          <li
-            v-for="draft in blocked"
-            :key="targetKey(draft.target)"
-            class="review__item"
-          >
-            <span class="review__doc">
-              <span
-                class="review__name"
-                :title="draftLabel(draft)"
-              >{{ draftLabel(draft) }}</span>
-              <span class="review__kind">
-                {{ draftKind(draft) }} ·
-                <span class="review__reason">{{ t(`cms.texts.blockedReasons.${draft.publishReason}`) }}</span>
-              </span>
-            </span>
-            <a
-              v-if="draftEditorLink(draft)"
-              :href="draftEditorLink(draft)!"
-              :aria-label="`${t('cms.texts.openEditor')}: ${draftLabel(draft)}`"
-              class="texts__link review__open"
-            >
-              {{ t('cms.texts.openEditor') }}
-            </a>
-          </li>
-        </ul>
+                  class="save__name"
+                  :title="itemLabel(screen.draftOf(item.preview.target), item.preview.target)"
+                >{{ itemLabel(screen.draftOf(item.preview.target), item.preview.target) }}</span>
+                <span class="save__muted">{{ itemKind(item.preview.target) }} · {{ blockText(item.block, item.preview) }}</span>
+                <button
+                  v-if="item.block === 'incomplete'"
+                  type="button"
+                  class="texts__link save__action"
+                  @click="translateItem(item.preview)"
+                >
+                  {{ t('cms.texts.save.translate') }}
+                </button>
+                <a
+                  v-else-if="(item.block === 'other_changes' || item.block === 'not_live') && itemEditorLink(item.preview.target, screen.draftOf(item.preview.target)?.entryType ?? null)"
+                  :href="itemEditorLink(item.preview.target, screen.draftOf(item.preview.target)?.entryType ?? null)!"
+                  :aria-label="`${t('cms.texts.openEditor')}: ${itemLabel(screen.draftOf(item.preview.target), item.preview.target)}`"
+                  class="texts__link save__action"
+                >
+                  {{ t('cms.texts.openEditor') }}
+                </a>
+              </li>
+            </ul>
+          </details>
+        </template>
       </div>
       <template #footer>
-        <AdminButton
-          variant="secondary"
-          size="md"
-          @click="publishOpen = false"
-        >
-          {{ reviewTab === 'ready' ? t('cms.common.cancel') : t('cms.common.close') }}
-        </AdminButton>
-        <AdminButton
-          v-if="reviewTab === 'ready' && publishable.length > 0"
-          variant="primary"
-          size="md"
-          :disabled="chosenDrafts.length === 0"
-          :loading="publishing"
-          @click="publish"
-        >
-          {{ chosenDrafts.length > 0 ? t('cms.texts.publishChosen', { count: chosenDrafts.length }) : t('cms.texts.publishNone') }}
-        </AdminButton>
+        <template v-if="nothingReady">
+          <AdminButton
+            variant="secondary"
+            size="md"
+            @click="saveAllOpen = false"
+          >
+            {{ t('cms.common.close') }}
+          </AdminButton>
+        </template>
+        <template v-else>
+          <AdminButton
+            variant="secondary"
+            size="md"
+            :disabled="savingAll"
+            @click="saveAllOpen = false"
+          >
+            {{ t('cms.common.cancel') }}
+          </AdminButton>
+          <AdminButton
+            variant="primary"
+            size="md"
+            :disabled="!allReady"
+            :loading="savingAll || allChecking"
+            @click="saveAll"
+          >
+            {{ screen.review.status.value === 'ready' && !retryingAll ? t('cms.texts.save.allConfirm', { count: formatCount(chosen.length) }) : t('cms.texts.save.allConfirmPending') }}
+          </AdminButton>
+        </template>
       </template>
     </AdminDialog>
   </AdminShell>
@@ -1791,10 +2117,6 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
   line-clamp: 2;
 }
 
-.texts-doc__status {
-  flex: none;
-}
-
 /* Narrow: the actions go under the name instead of squeezing it. */
 @media (max-width: 640px) {
   .texts-doc__head {
@@ -1803,19 +2125,53 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
 }
 
 .texts-doc__status {
+  position: relative;
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 4px;
   color: var(--cms-text-secondary);
   font-size: var(--cms-type-body-small-size);
 }
 
-.texts-doc__status--published {
+.texts-doc__status:focus-visible {
+  outline: 2px solid var(--cms-ring);
+  outline-offset: 2px;
+  border-radius: var(--cms-radius-sm);
+}
+
+.texts-doc__status--live {
   color: var(--cms-success-text);
 }
 
-.texts-doc__status--draft {
+.texts-doc__status--changes {
   color: var(--cms-warning);
+}
+
+/* The languages with changes: read by assistive technology always, shown on hover and keyboard focus. */
+.texts-doc__tip {
+  position: absolute;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-start: 0;
+  z-index: 3;
+  width: max-content;
+  max-width: 22rem;
+  padding: 3px var(--cms-space-2);
+  border-radius: var(--cms-radius-sm);
+  background: var(--cms-neutral-900);
+  color: var(--cms-neutral-0);
+  font-size: var(--cms-type-helper-size);
+  font-weight: 400;
+  line-height: var(--cms-type-helper-line);
+  pointer-events: none;
+  clip-path: inset(50%);
+  opacity: 0;
+}
+
+.texts-doc__status:hover .texts-doc__tip,
+.texts-doc__status:focus-visible .texts-doc__tip {
+  clip-path: none;
+  opacity: 1;
 }
 
 .texts-doc__status--error,
@@ -1831,6 +2187,17 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
   margin: 0 0 var(--cms-space-3);
   color: var(--cms-text-secondary);
   font-size: var(--cms-type-body-small-size);
+}
+
+/* Discard: the languages whose drafts go, and a warning about other people's work. */
+.texts-dialog__list {
+  margin: 0 0 var(--cms-space-3);
+  padding-left: var(--cms-space-5);
+  font-size: var(--cms-type-body-small-size);
+}
+
+.texts-dialog__warning {
+  color: var(--cms-warning);
 }
 
 .texts-dialog__confirm {
@@ -1888,144 +2255,110 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
   font-size: var(--cms-type-body-small-size);
 }
 
-/* Unpublished changes: the top (summary, tabs, Select all) stays while the list scrolls. */
-.review__top {
-  position: sticky;
-  top: calc(-1 * var(--cms-space-5));
-  z-index: 1;
+/* Save to site (020-3): a compact confirmation — lines and one list, no tabs or cards. */
+.save {
   display: grid;
   gap: var(--cms-space-2);
-  margin: calc(-1 * var(--cms-space-5)) calc(-1 * var(--cms-space-5)) 0;
-  padding: var(--cms-space-4) var(--cms-space-5) var(--cms-space-2);
-  border-bottom: var(--cms-border-width) solid var(--cms-border-subtle);
-  background: var(--cms-card);
+  font-size: var(--cms-type-body-small-size);
 }
 
-.review__summary {
+.save__line {
   margin: 0;
   color: var(--cms-text-secondary);
-  font-size: var(--cms-type-body-small-size);
 }
 
-.review__tabs {
-  display: flex;
-  gap: var(--cms-space-4);
-  border-bottom: var(--cms-border-width) solid var(--cms-border);
+.save__line--warning {
+  color: var(--cms-warning);
 }
 
-.review__tab {
-  margin-bottom: calc(-1 * var(--cms-border-width));
-  padding: var(--cms-space-1) 0 var(--cms-space-2);
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
-  color: var(--cms-text-secondary);
-  font: inherit;
-  font-size: var(--cms-type-body-small-size);
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.review__tab:hover {
-  color: var(--cms-foreground);
-}
-
-.review__tab[aria-selected='true'] {
-  border-bottom-color: var(--cms-primary);
-  color: var(--cms-foreground);
-}
-
-.review__tab:focus-visible {
-  outline: none;
-  box-shadow: var(--cms-focus-ring);
-}
-
-.review__heading {
-  margin: 0;
-  font-size: var(--cms-type-body-small-size);
-  font-weight: 600;
-}
-
-.review__select {
+/* The previews could not be read (or are spent): saving waits for Retry. */
+.save__problem {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--cms-space-3);
+  color: var(--cms-destructive-text);
 }
 
-.review__count,
-.review__note {
+.save__muted {
   color: var(--cms-text-secondary);
   font-size: var(--cms-type-helper-size);
 }
 
-.review__note {
-  margin: 0;
+.save__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cms-space-2) var(--cms-space-6);
+  margin: 0 0 var(--cms-space-1);
 }
 
-.review__list {
+.save__stat {
   display: grid;
+  gap: 2px;
+}
+
+.save__stat--wide {
+  flex: 1 1 12rem;
+}
+
+.save__stat dt {
+  color: var(--cms-text-secondary);
+  font-size: var(--cms-type-helper-size);
+}
+
+.save__stat dd {
   margin: 0;
+  color: var(--cms-foreground);
+  font-size: var(--cms-type-h3-size);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.save__stat--wide dd {
+  font-size: var(--cms-type-body-size);
+  font-weight: 500;
+  line-height: var(--cms-type-h3-line);
+}
+
+.save__row--go {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.save__rows--ready {
+  margin-top: 0;
+}
+
+.save__stay summary {
+  cursor: pointer;
+  color: var(--cms-text-secondary);
+}
+
+.save__rows {
+  max-height: 16rem;
+  overflow-y: auto;
+  margin: var(--cms-space-2) 0 0;
   padding: 0;
+  border-top: var(--cms-border-width) solid var(--cms-border-subtle);
   list-style: none;
 }
 
-.review__item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+.save__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: baseline;
   gap: var(--cms-space-3);
   padding: 6px 0;
+  border-bottom: var(--cms-border-width) solid var(--cms-border-subtle);
 }
 
-.review__item + .review__item {
-  border-top: var(--cms-border-width) solid var(--cms-border-subtle);
-}
-
-.review__choice {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: var(--cms-space-2);
-  min-width: 0;
-  cursor: pointer;
-}
-
-.review__choice input {
-  flex: none;
-  accent-color: var(--cms-primary);
-}
-
-.review__doc {
-  display: grid;
-  min-width: 0;
-  font-size: var(--cms-type-body-small-size);
-}
-
-/* A long name: two lines at most, the whole of it on hover and for assistive technology. */
-.review__name {
-  display: -webkit-box;
+.save__name {
   overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow-wrap: anywhere;
-}
-
-.review__kind {
-  overflow: hidden;
-  color: var(--cms-text-secondary);
-  font-size: var(--cms-type-helper-size);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.review__reason {
-  color: var(--cms-warning);
-}
-
-.review__open {
-  flex: none;
+.save__action {
   font-size: var(--cms-type-helper-size);
 }
 

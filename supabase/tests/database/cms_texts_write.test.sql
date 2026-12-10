@@ -1,8 +1,9 @@
 -- One write, publish and discard of texts for pages, groups and entries
 -- (010c-1, C-119, C-122): `npm run test:db`. The whitelist of entries comes
 -- from the schema (a type with fields) or from the stored original (a type
--- with a route); Publish and Discard from the Texts screen take drafts that
--- changed texts only, and entries only while they are on the site.
+-- with a route); Publish and Discard from the Texts screen (cms_item_*, the
+-- item as a whole since 020-1) take items that changed texts only, and
+-- entries only while they are on the site.
 -- One transaction, rolled back at the end.
 
 begin;
@@ -95,26 +96,37 @@ returns jsonb
 language sql
 as $$ select public.cms_texts_set(target, locale, entries, null, repeat('a', 64)) $$;
 
-create function pg_temp.item(target jsonb, locale text)
-returns jsonb
+create function pg_temp.marker(target jsonb)
+returns text
+language sql
+as $$ select p.preview ->> 'marker' from public.cms_item_preview(jsonb_build_array(target), repeat('a', 64)) p $$;
+
+-- From the Texts screen: the reason of a refusal, or the status.
+create function pg_temp.publish(target jsonb)
+returns text
 language sql
 as $$
-  select jsonb_build_array(jsonb_build_object(
-    'target', target,
-    'draftUpdatedAt', (select to_json(d.updated_at) #>> '{}' from public.cms_page_draft d
-                        where d.page_id = (target ->> 'entry')::uuid and d.locale = item.locale)
-  ))
+  select coalesce(r.reason, r.status)
+    from public.cms_item_publish(
+      jsonb_build_array(jsonb_build_object('target', target, 'marker', pg_temp.marker(target), 'versionId', gen_random_uuid())),
+      repeat('a', 64), 'texts') r
 $$;
 
-create function pg_temp.publish(target jsonb, locale text)
+create function pg_temp.discard(target jsonb)
 returns text
-language sql
-as $$ select coalesce(r.reason, r.status) from public.cms_texts_publish(locale, pg_temp.item(target, locale), repeat('a', 64)) r $$;
-
-create function pg_temp.discard(target jsonb, locale text)
-returns text
-language sql
-as $$ select coalesce(r.reason, r.status) from public.cms_texts_discard(locale, pg_temp.item(target, locale), repeat('a', 64)) r $$;
+language plpgsql
+as $$
+begin
+  return public.cms_item_discard(target, pg_temp.marker(target), repeat('a', 64), null, 'texts') ->> 'status';
+exception when others then
+  return case sqlstate
+    when 'CMSOC' then 'other_changes'
+    when 'CMSID' then 'entry_initial_draft'
+    when 'CMSOF' then 'entry_off_site'
+    when 'CMSND' then 'no_draft'
+    else sqlstate end;
+end;
+$$;
 
 create function pg_temp.draft(id text, locale text)
 returns jsonb
@@ -236,13 +248,14 @@ select throws_ok(
 -- Publish -------------------------------------------------------------------------------
 
 select throws_ok(
-  $$ select pg_temp.publish(pg_temp.vacancy('00000000-0000-4000-8000-0000000025a1'), 'en') $$,
+  $$ select pg_temp.publish(pg_temp.vacancy('00000000-0000-4000-8000-0000000025a1')) $$,
   '42501', null, 'an editor cannot publish'
 );
 
 select pg_temp.as_user('00000000-0000-4000-8000-000000002502');
 
-select is(pg_temp.publish(pg_temp.vacancy('00000000-0000-4000-8000-0000000025a1'), 'uk'), 'published', 'the first publication of a translation of an entry on the site');
+select is(pg_temp.publish(pg_temp.vacancy('00000000-0000-4000-8000-0000000025a1')), 'published',
+  'an entry on the site: its texts go together, the original and the first translation');
 
 reset role;
 
@@ -255,15 +268,19 @@ select is(
 set local role authenticated;
 select pg_temp.as_user('00000000-0000-4000-8000-000000002502');
 
-select is(pg_temp.publish(pg_temp.vacancy('00000000-0000-4000-8000-0000000025a1'), 'en'), 'published', 'texts of the original of an entry on the site');
-select is(pg_temp.publish(pg_temp.vacancy('00000000-0000-4000-8000-0000000025a2'), 'en'), 'entry_off_site', 'the first publication of an entry stays in its editor');
+select is(
+  (select pub.content ->> 'title' from public.cms_page_published pub where pub.page_id = '00000000-0000-4000-8000-0000000025a1' and pub.locale = 'en'),
+  'Senior designer',
+  'and the texts of the original are on the site'
+);
+select is(pg_temp.publish(pg_temp.vacancy('00000000-0000-4000-8000-0000000025a2')), 'entry_off_site', 'the first publication of an entry stays in its editor');
 
 -- An entry taken off the site: its texts are edited, not published from here.
 select pg_temp.as_user('00000000-0000-4000-8000-000000002501');
 select pg_temp.set(pg_temp.vacancy('00000000-0000-4000-8000-0000000025a3'), 'en', '{"title": "Older"}');
 select pg_temp.as_user('00000000-0000-4000-8000-000000002502');
 
-select is(pg_temp.publish(pg_temp.vacancy('00000000-0000-4000-8000-0000000025a3'), 'en'), 'entry_off_site', 'returning an entry to the site stays in its editor');
+select is(pg_temp.publish(pg_temp.vacancy('00000000-0000-4000-8000-0000000025a3')), 'entry_off_site', 'returning an entry to the site stays in its editor');
 
 reset role;
 
@@ -287,10 +304,10 @@ insert into public.cms_page_draft (page_id, locale, content)
 set local role authenticated;
 select pg_temp.as_user('00000000-0000-4000-8000-000000002502');
 
-select is(pg_temp.publish(pg_temp.vacancy('00000000-0000-4000-8000-0000000025a1'), 'en'), 'other_changes', 'a select changed in the editor: not published from the Texts screen');
-select is(pg_temp.discard(pg_temp.vacancy('00000000-0000-4000-8000-0000000025a1'), 'en'), 'other_changes', 'and not discarded from it either');
-select is(pg_temp.publish(pg_temp.post('00000000-0000-4000-8000-0000000025b1'), 'uk'), 'other_changes', 'an own slug of a translation is another change');
-select is(pg_temp.publish(pg_temp.post('00000000-0000-4000-8000-0000000025b2'), 'uk'), 'slug_conflict', 'a translation whose address is taken is skipped');
+select is(pg_temp.publish(pg_temp.vacancy('00000000-0000-4000-8000-0000000025a1')), 'other_changes', 'a select changed in the editor: not published from the Texts screen');
+select is(pg_temp.discard(pg_temp.vacancy('00000000-0000-4000-8000-0000000025a1')), 'other_changes', 'and not discarded from it either');
+select is(pg_temp.publish(pg_temp.post('00000000-0000-4000-8000-0000000025b1')), 'other_changes', 'an own slug of a translation is another change');
+select is(pg_temp.publish(pg_temp.post('00000000-0000-4000-8000-0000000025b2')), 'slug_conflict', 'a translation whose address is taken is skipped');
 
 reset role;
 
@@ -305,13 +322,22 @@ select is(
 set local role authenticated;
 select pg_temp.as_user('00000000-0000-4000-8000-000000002501');
 
-select is(pg_temp.discard(pg_temp.vacancy('00000000-0000-4000-8000-0000000025a2'), 'en'), 'entry_initial_draft', 'an entry never published keeps its draft: it may be all it has');
-select is(pg_temp.discard(pg_temp.vacancy('00000000-0000-4000-8000-0000000025a3'), 'en'), 'entry_initial_draft', 'an entry taken off the site keeps its draft');
+-- Discard puts the whole item back to the site: a publish right since 020-1.
+select is(pg_temp.discard(pg_temp.vacancy('00000000-0000-4000-8000-0000000025a2')), '42501', 'an editor cannot discard');
 
+select pg_temp.as_user('00000000-0000-4000-8000-000000002502');
+
+select is(pg_temp.discard(pg_temp.vacancy('00000000-0000-4000-8000-0000000025a2')), 'entry_initial_draft', 'an entry never published keeps its draft: it may be all it has');
+select is(pg_temp.discard(pg_temp.vacancy('00000000-0000-4000-8000-0000000025a3')), 'discarded',
+  'an entry taken off the site goes back to its last publication (it has one: 020-1)');
+
+select pg_temp.as_user('00000000-0000-4000-8000-000000002501');
 select pg_temp.set(pg_temp.vacancy('00000000-0000-4000-8000-0000000025a1'), 'uk', '{"title": "Дизайнерка"}');
+select pg_temp.as_user('00000000-0000-4000-8000-000000002502');
 
-select is(pg_temp.discard(pg_temp.vacancy('00000000-0000-4000-8000-0000000025a1'), 'uk'), 'discarded', 'a draft of a translation is discarded');
-select is(pg_temp.draft('00000000-0000-4000-8000-0000000025a1', 'uk'), null, 'the translation is back to what is published');
+select is(pg_temp.discard(pg_temp.vacancy('00000000-0000-4000-8000-0000000025a1')), 'other_changes',
+  'a translation is not discarded alone: the item goes back whole, and its original has other changes');
+select is(pg_temp.draft('00000000-0000-4000-8000-0000000025a1', 'uk') ->> 'title', 'Дизайнерка', 'the translation keeps its draft');
 
 reset role;
 
@@ -323,23 +349,20 @@ select is(
 
 -- The list for the dialog -----------------------------------------------------------------
 
+-- One row per item with its draft languages, and whether it is on the site: an
+-- entry that is not stays in its editor (why an item cannot go now is the
+-- answer of cms_item_preview, checked above through Publish).
 set local role authenticated;
 select pg_temp.as_user('00000000-0000-4000-8000-000000002501');
 
 select results_eq(
-  $$ select label, publish_reason, discard_reason from public.cms_texts_drafts('en', repeat('a', 64)) where kind = 'entry' and target ->> 'entry' like '00000000-0000-4000-8000-0000000025%' order by label $$,
+  $$ select label, live, locales from public.cms_item_drafts() where kind = 'entry' and target ->> 'entry' like '00000000-0000-4000-8000-0000000025%' order by label $$,
   $$ values
-    ('Draft only'::text, 'entry_off_site'::text, 'entry_initial_draft'::text),
-    ('Lead designer', 'other_changes', 'other_changes'),
-    ('Older', 'entry_off_site', 'entry_initial_draft'),
-    ('Post A!', 'permission', null) $$,
-  'each draft says why it cannot be published or discarded from the Texts screen'
-);
-
-select results_eq(
-  $$ select publish_reason from public.cms_texts_drafts('uk', repeat('a', 64)) where target ->> 'entry' = '00000000-0000-4000-8000-0000000025b2' $$,
-  $$ values ('permission'::text) $$,
-  'an editor sees that publishing is not theirs'
+    ('Draft only'::text, false, array['en']),
+    ('Lead designer', true, array['en', 'uk']),
+    ('Post A!', true, array['en', 'uk']),
+    ('Post B', true, array['uk']) $$,
+  'the editor''s list: every item with a draft, its languages, on the site or not'
 );
 
 reset role;

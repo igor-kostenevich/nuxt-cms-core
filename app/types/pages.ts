@@ -63,14 +63,6 @@ export interface CmsPageLocaleState {
   publishedAt: string | null
 }
 
-/** One publication of a page: the content that went live at `createdAt`. */
-export interface CmsPageRevision {
-  id: string
-  locale: string
-  /** ISO timestamp of the publication. */
-  createdAt: string
-}
-
 /** Who holds the Content Lock of a page. The token itself never leaves the server. */
 export interface CmsPageLockStatus {
   holderEmail: string | null

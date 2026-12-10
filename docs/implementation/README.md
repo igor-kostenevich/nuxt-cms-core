@@ -51,6 +51,7 @@
 | 016 | CLI / Updates / Deploy / Publishing | 5 | `todo` | — |
 | 018 | Rich Text: Text Color Picker (мала задача) | — | `done` | [018](./018-text-color-picker.md) |
 | 019 | Texts & translations: UX polish (мала задача) | — | `done` | [019](./019-texts-ux-polish.md) |
+| 020 | Публікація на рівні айтема (020-1…9) | — | `done` (2026-12-11; 020-1…9; deep recheck — READY WITH ACCEPTED LIMITATIONS; робочу БД мігровано) | [020](./020-item-publication.md) |
 
 ---
 
