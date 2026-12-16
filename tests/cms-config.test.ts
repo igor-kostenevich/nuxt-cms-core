@@ -11,7 +11,17 @@ describe('resolveCmsConfig', () => {
       debug: true,
       defaultLocale: 'uk',
       editor: { historyLimit: 100 },
+      auth: { siteAccounts: false },
       analytics: { consent: 'required', timeZone: 'UTC', exclude: [] },
+    })
+  })
+
+  // 015 (C-134): whether the site's own visitors share the Supabase Auth.
+  it('reads auth.siteAccounts as a boolean and ignores other types', () => {
+    expect(resolveCmsConfig({ auth: { siteAccounts: true } }).config.auth).toEqual({ siteAccounts: true })
+    expect(resolveCmsConfig({ auth: { siteAccounts: 'yes' as unknown as boolean } })).toEqual({
+      config: defaultCmsConfig,
+      ignored: [{ key: 'auth.siteAccounts', reason: 'type' }],
     })
   })
 

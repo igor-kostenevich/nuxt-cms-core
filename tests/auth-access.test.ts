@@ -28,6 +28,10 @@ describe('sessionFromAccess', () => {
       authenticated: true,
       user: null,
     })
+    expect(sessionFromAccess(identity, membership('editor', 'pending'))).toEqual({
+      authenticated: true,
+      user: null,
+    })
   })
 
   it('exposes only an active membership as a CMS user', () => {
@@ -44,9 +48,13 @@ describe('sessionFromAccess', () => {
 })
 
 describe('loginAccess', () => {
-  it('rejects a missing or disabled membership', () => {
+  it('rejects a missing membership', () => {
     expect(loginAccess(null)).toEqual({ ok: false, reason: 'no_cms_access' })
-    expect(loginAccess(membership('owner', 'disabled'))).toEqual({ ok: false, reason: 'no_cms_access' })
+  })
+
+  it('keeps the session of a waiting or suspended member: the access screen explains (015)', () => {
+    expect(loginAccess(membership('owner', 'disabled'))).toEqual({ ok: true })
+    expect(loginAccess(membership('editor', 'pending'))).toEqual({ ok: true })
   })
 
   it('accepts an active membership', () => {
@@ -78,9 +86,19 @@ describe('cmsAuthGate', () => {
     })
   })
 
-  it('sends a signed-in site user without CMS access home', () => {
-    expect(cmsAuthGate('/admin', '/admin', signedOutOfCms)).toEqual({ action: 'home' })
-    expect(cmsAuthGate('/admin/edit', '/admin/edit', signedOutOfCms)).toEqual({ action: 'home' })
+  it('sends a signed-in person without active CMS access to the access screen', () => {
+    const waiting = sessionFromAccess(identity, membership('editor', 'pending'))
+    const suspended = sessionFromAccess(identity, membership('editor', 'disabled'))
+
+    expect(cmsAuthGate('/admin', '/admin', signedOutOfCms)).toEqual({ action: 'access' })
+    expect(cmsAuthGate('/admin/edit', '/admin/edit', signedOutOfCms)).toEqual({ action: 'access' })
+    expect(cmsAuthGate('/admin/users', '/admin/users', waiting)).toEqual({ action: 'access' })
+    expect(cmsAuthGate('/admin', '/admin', suspended)).toEqual({ action: 'access' })
+    expect(cmsAuthGate('/admin/access', '/admin/access', waiting)).toEqual({ action: 'allow' })
+  })
+
+  it('sends an anonymous visitor of the access screen to login', () => {
+    expect(cmsAuthGate('/admin/access', '/admin/access', anonymous)).toEqual({ action: 'login', redirect: '/admin/access' })
   })
 
   it('lets an editor open admin and edit pages', () => {

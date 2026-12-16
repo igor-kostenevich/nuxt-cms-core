@@ -26,6 +26,8 @@ export default defineNuxtConfig({
     '/admin/**': { headers: { 'cache-control': 'no-store' } },
     // Edit Mode renders in the browser only: Draft and the Content Lock belong
     // to the editor's session, and a server render would load content twice.
+    // 015: the invitation token is in the fragment; no referrer leaves the page either.
+    '/admin/invite': { headers: { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } },
     '/admin/edit': { ssr: false, headers: { 'cache-control': 'no-store' } },
     '/admin/edit/**': { ssr: false, headers: { 'cache-control': 'no-store' } },
   },

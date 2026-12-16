@@ -5,7 +5,6 @@ export interface SiteSettingsWrite {
   site_name: string
   contact_email: string | null
   contact_phone: string | null
-  maintenance_mode: boolean
 }
 
 /** Maps a settings form onto the columns the repository is allowed to write. */
@@ -14,7 +13,6 @@ export function toSettingsWrite(settings: SiteSettingsForm): SiteSettingsWrite {
     site_name: settings.siteName.trim(),
     contact_email: blankToNull(settings.contactEmail),
     contact_phone: blankToNull(settings.contactPhone),
-    maintenance_mode: settings.maintenanceMode,
   }
 }
 

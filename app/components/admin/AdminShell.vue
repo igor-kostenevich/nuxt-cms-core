@@ -4,6 +4,7 @@ import { onKeyStroke, useMediaQuery, useMounted } from '@vueuse/core'
 import { useAdminUnreadSubmissions } from '../../admin/useAdminForms'
 import { useAdminI18n } from '../../admin/useAdminI18n'
 import { useAdminSessionEnd } from '../../admin/useAdminSessionEnd'
+import { useAdminAccessWatch, useAdminPendingUsers } from '../../admin/useAdminUsers'
 import type { CmsPermission } from '../../types/auth'
 
 defineProps<{
@@ -23,6 +24,10 @@ const { can } = usePermissions()
 
 // Submissions hold personal data: the item and its number are for owner and admin.
 const { unread } = useAdminUnreadSubmissions(computed(() => can('forms.view')))
+// People who accepted an invitation and wait for the owner (015): the owner's number.
+const { pending: pendingUsers } = useAdminPendingUsers(computed(() => can('users.manage')))
+// A suspended or removed member leaves the admin with an explanation (015).
+useAdminAccessWatch()
 
 // Below the tablet width the sidebar is a drawer behind a menu button. Closed,
 // it is inert (no focus, hidden from screen readers); open, the page behind it
@@ -88,7 +93,7 @@ const groups = [
   {
     label: 'cms.shell.groups.system',
     items: [
-      { label: 'cms.shell.nav.users', icon: 'lucide:users' },
+      { label: 'cms.shell.nav.users', icon: 'lucide:users', to: '/admin/users', permission: 'users.manage' },
     ],
   },
 ] as const
@@ -199,6 +204,7 @@ async function onLogout() {
 
         <div
           v-for="group in groups"
+          v-show="group.items.some(visible)"
           :key="group.label"
           class="shell__group"
         >
@@ -228,18 +234,14 @@ async function onLogout() {
                 {{ unread > 99 ? '99+' : unread }}
                 <span class="shell__visually-hidden">{{ t('cms.submissions.unread') }}</span>
               </span>
+              <span
+                v-if="item.label === 'cms.shell.nav.users' && pendingUsers > 0"
+                class="shell__badge"
+              >
+                {{ pendingUsers > 99 ? '99+' : pendingUsers }}
+                <span class="shell__visually-hidden">{{ t('cms.users.waitingBadge') }}</span>
+              </span>
             </NuxtLink>
-            <span
-              v-else-if="!('to' in item)"
-              class="shell__item shell__item--stub"
-            >
-              <Icon
-                :name="item.icon"
-                aria-hidden="true"
-              />
-              <span>{{ t(item.label) }}</span>
-              <span class="shell__visually-hidden">({{ t('cms.shell.soon') }})</span>
-            </span>
           </template>
         </div>
       </nav>
@@ -264,6 +266,7 @@ async function onLogout() {
           </AdminButton>
         </div>
         <NuxtLink
+          v-if="can('settings.update')"
           to="/admin/settings"
           class="shell__item"
           :class="{ 'shell__item--current': isCurrent('/admin/settings') }"
@@ -459,17 +462,6 @@ async function onLogout() {
   left: 0;
   width: 3px;
   background: var(--cms-primary);
-}
-
-/* Sections without a screen yet: plain text, not links, and visibly dimmer. */
-.shell__item--stub {
-  color: var(--cms-neutral-500);
-  cursor: default;
-}
-
-.shell__item--stub:hover {
-  background: transparent;
-  color: var(--cms-neutral-500);
 }
 
 .shell__visually-hidden {

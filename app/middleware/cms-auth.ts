@@ -1,12 +1,13 @@
 import { cmsAuthGate } from '../auth/access'
+import { ACCESS_PATH } from '../auth/paths'
 import { ANALYTICS_STAFF_KEY } from '../primitives/analytics-state'
 
 /**
  * Named middleware for /admin pages. It is not global: a global
  * middleware would ship auth code on every public route.
  *
- * An existing site session without CMS access is sent home and is not signed out.
- * Signing out here would also sign the person out of the public site.
+ * A session without active CMS access goes to the access screen and is not
+ * signed out: signing out here would also sign the person out of the site.
  */
 export default defineNuxtRouteMiddleware(async (to) => {
   const { ensure } = useCmsAuth()
@@ -23,6 +24,10 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   if (decision.action === 'home') {
     return navigateTo('/')
+  }
+
+  if (decision.action === 'access') {
+    return navigateTo(ACCESS_PATH)
   }
 
   // An active CMS user was let in (every /admin page, Edit Mode too): this

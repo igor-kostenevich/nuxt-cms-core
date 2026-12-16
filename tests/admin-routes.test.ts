@@ -38,6 +38,16 @@ describe('findAdminRouteViolations', () => {
     ])).toEqual([])
   })
 
+  it('passes the public invitation page (015) and still gates the access screen', () => {
+    expect(check([
+      { path: '/admin/invite', file: `${CORE}/admin/invite.vue`, meta: {} },
+      { path: '/admin/access', file: `${CORE}/admin/access.vue`, meta: gate },
+    ])).toEqual([])
+    expect(check([
+      { path: '/admin/access', file: `${CORE}/admin/access.vue`, meta: {} },
+    ])).toEqual(['missing-gate /admin/access'])
+  })
+
   it('rejects a Core admin page without the gate', () => {
     expect(check([
       { path: '/admin/reports', file: `${CORE}/admin/reports.vue`, meta: { middleware: ['other'] } },

@@ -81,11 +81,6 @@ function onPick(media: CmsMedia) {
         {{ t('cms.settings.brand.hint') }}
       </p>
       <AdminAlert
-        v-if="!canUpdate"
-        tone="info"
-        :title="t('cms.settings.readOnly')"
-      />
-      <AdminAlert
         v-if="brandSaved"
         tone="success"
         :title="t('cms.settings.brand.saved')"

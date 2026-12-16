@@ -11,7 +11,9 @@ export const ADMIN_PREFIX = '/admin'
 /** The named route middleware that gates admin pages (app/middleware/cms-auth.ts). */
 export const ADMIN_GATE = 'cms-auth'
 /** Core admin routes that are open without a CMS session. */
-export const PUBLIC_ADMIN_PATHS: readonly string[] = ['/admin/login']
+// `/admin/invite` (015): a person without an account or CMS access accepts an
+// invitation there; the token, not a session, decides.
+export const PUBLIC_ADMIN_PATHS: readonly string[] = ['/admin/login', '/admin/invite']
 
 /** The part of a Nuxt page route the check reads (`NuxtPage`). */
 export interface AdminRouteInput {

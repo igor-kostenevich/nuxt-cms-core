@@ -19,6 +19,19 @@ export interface CmsConfig {
      */
     historyLimit?: number
   }
+  /** Access to the CMS (015, MASTER_PLAN C-134). */
+  auth?: {
+    /**
+     * `false` (default): the Supabase Auth of this project serves only the CMS.
+     * Accepting an invitation creates the person's account, its email marked
+     * confirmed by the owner's invitation.
+     * `true`: visitors of the site have their own accounts in the same Auth
+     * (sign-up, a customer area). The CMS then creates no accounts: the person
+     * signs up on the site under its rules first and accepts the invitation with
+     * that account, so the site's email confirmation policy is never bypassed.
+     */
+    siteAccounts?: boolean
+  }
   /** Analytics (013). The provider itself is configured with env variables. */
   analytics?: {
     /**
@@ -54,6 +67,9 @@ export interface ResolvedCmsConfig {
   defaultLocale: string
   editor: {
     historyLimit: number
+  }
+  auth: {
+    siteAccounts: boolean
   }
   analytics: {
     consent: CmsAnalyticsConsentMode
@@ -97,6 +113,9 @@ export const defaultCmsConfig: ResolvedCmsConfig = {
   defaultLocale: 'en',
   editor: {
     historyLimit: 100,
+  },
+  auth: {
+    siteAccounts: false,
   },
   analytics: {
     consent: 'required',

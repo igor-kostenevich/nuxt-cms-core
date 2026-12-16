@@ -12,6 +12,7 @@ import { pageTitle } from '../../../editor/page-title'
 import { useAdminI18n } from '../../../admin/useAdminI18n'
 import { pageTypes as declaredPageTypes } from '../../../admin/useAdminPages'
 import { isAdminPath } from '../../../auth/paths'
+import { useAdminAccessWatch } from '../../../admin/useAdminUsers'
 
 /**
  * Edit Mode (MASTER_PLAN C-22, C-59): `/admin/edit/about` renders the Client
@@ -38,6 +39,9 @@ definePageMeta({
     ? `cms-edit-entry:${route.query.entry}`
     : route.path),
 })
+
+// A member suspended or removed while editing gets the access screen (015).
+useAdminAccessWatch()
 
 const { t } = useAdminI18n()
 const route = useRoute()

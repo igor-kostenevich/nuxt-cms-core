@@ -20,7 +20,8 @@ page builder.
 ## Як працюємо
 
 Епік за епіком, маленькими завершеними зрізами:
-план епіку (plan mode, закрити блокуючі рішення) → реалізація → запис
+план епіку (plan mode, закрити блокуючі рішення; для нового розділу адмінки — спершу користувацькі сценарії й UX)
+→ реалізація → запис
 `docs/implementation/00N-*.md` + важливі сценарії ручної перевірки в `docs/testing/` (кандидати в
 e2e) → `/epic-review <id>` → правки → `/epic-review <id> recheck` → оновити статус у MASTER_PLAN
 і README.
@@ -32,7 +33,8 @@ e2e) → `/epic-review <id>` → правки → `/epic-review <id> recheck` �
 
 - `verify` — typecheck, lint, test, build + check:bundle, test:db, розсинхрон `database.types.ts`;
   повертає лише помилки (модель Haiku);
-- `review-spec` — scope / anti-scope епіку з MASTER_PLAN §4 і запису `00N-*.md`, рішення §2, doc drift;
+- `review-spec` — scope / anti-scope епіку з MASTER_PLAN §4 і запису `00N-*.md`, рішення §2, doc drift,
+  UX клієнтських екранів (Client-first);
 - `review-arch` — шари, runtime-зони (C-21), межі Core, стилі, i18n адмінки, залежності, якість коду;
 - `review-security` — RLS і storage policies, паритет `can()` / `cms_can()`, ключі, рендер недовірених
   значень.
@@ -90,6 +92,9 @@ supabase start    # локальний Supabase (Docker); ключі — supabas
 
 ## Ключові інваріанти (деталі — MASTER_PLAN §2)
 
+- **Client-first (C-132, §5 «UX»).** Адмінка — для клієнта без технічного досвіду, не для розробника: основні
+  дії очевидні, мінімум кроків, проста мова, зрозумілі стани й наслідки дій, жодних заглушок і налаштувань без
+  ефекту. Зручність не замінюється архітектурою чи зеленими тестами.
 - UI → Composable → Repository → Backend Adapter. Компоненти не звертаються до Supabase.
 - Repository має лише методи своєї сутності; без BaseRepository «про запас».
 - RLS на кожну mutation; `can()` в UI — не захист; secret key лише server-side (`server/cms/supabase.ts`,
@@ -99,7 +104,7 @@ supabase start    # локальний Supabase (Docker); ключі — supabas
 - Значення з БД — недовірений вхід: rich text рендериться без `v-html`, `href` — через allow-list
   (`app/primitives/link.ts`). Формати значень primitives — стабільний контракт, змінювати адитивно.
 - Edit Mode — `/admin/edit/...`, та сама клієнтська сторінка, Draft замість Published.
-- `/admin/*` — лише Core (C-98): кожна сторінка Core під `/admin`, крім `/admin/login`, оголошує
+- `/admin/*` — лише Core (C-98): кожна сторінка Core під `/admin`, крім `/admin/login` і `/admin/invite`, оголошує
   `middleware: ['cms-auth']`. Маршрут Client під `/admin` або чужий `cms-auth` валить build
   (`src/admin-routes.ts`).
 - `cms.config.ts` — лише серіалізовані значення (потрапляє в client bundle).

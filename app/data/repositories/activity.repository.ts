@@ -18,6 +18,8 @@ export const ACTIVITY_CATEGORY_TYPES: Record<Exclude<CmsActivityCategory, 'all'>
   content: ['entry', 'texts'],
   media: ['media'],
   settings: ['settings', 'language', 'form'],
+  // The team (015): owner only — RLS returns these events to nobody else.
+  users: ['user'],
   submissions: ['submission'],
 }
 

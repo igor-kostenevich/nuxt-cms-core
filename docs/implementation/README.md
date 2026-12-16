@@ -46,8 +46,13 @@
 | 012 | Activity (Admin UI + Restore) | 3 | `done` | [012](./012-activity.md) |
 | 013 | Analytics (GA4, C-113…C-118) | 3 | `in progress` (рев'ю) | [013](./013-analytics.md) |
 | 014 | Pages / Content: самостійні записи | 4 | `done` | [014](./014-content.md) |
-| 015 | Решта Admin + Configuration growth | 4 | `todo` | — |
-| 017 | Custom Admin Extensions (після 015, до першого publish) | 4 | `todo` | — |
+| 015 | Users & Access Management | 4 | `done` (2026-12-16; recheck — READY WITH ACCEPTED LIMITATIONS) | [015](./015-users.md) |
+| 023 | Account & Authentication UX | 4 | `todo` — наступний для планування | — |
+| 024 | Admin Navigation & Site Settings | 4 | `todo` | — |
+| 025 | Maintenance & Site Availability | 4 | `todo` | — |
+| 021 | SEO та індексація | 4 | `todo` | — |
+| 022 | Dashboard | 4 | `todo` | — |
+| 017 | Custom Admin Extensions (після 024, до першого publish) | 4 | `todo` | — |
 | 016 | CLI / Updates / Deploy / Publishing | 5 | `todo` | — |
 | 018 | Rich Text: Text Color Picker (мала задача) | — | `done` | [018](./018-text-color-picker.md) |
 | 019 | Texts & translations: UX polish (мала задача) | — | `done` | [019](./019-texts-ux-polish.md) |

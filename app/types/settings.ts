@@ -23,8 +23,11 @@ export interface SiteSettings {
   favicon: CmsMedia | null
 }
 
-/** What Settings → General writes. */
-export type SiteSettingsForm = Omit<SiteSettings, 'logo' | 'favicon' | 'analyticsEnabled'>
+/**
+ * What Settings → General writes. Not the maintenance flag: it has no effect on
+ * the site until epic 025, so the admin does not offer it (015, C-132).
+ */
+export type SiteSettingsForm = Omit<SiteSettings, 'logo' | 'favicon' | 'analyticsEnabled' | 'maintenanceMode'>
 
 /**
  * What Settings → Brand writes: only the slots that changed, a media id or

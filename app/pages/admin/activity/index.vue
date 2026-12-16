@@ -21,6 +21,8 @@ const { can } = usePermissions()
 const route = useRoute()
 
 const canView = computed(() => can('activity.view'))
+// «Користувачі» only for the owner: events about the team are theirs (015).
+const categories = computed(() => CMS_ACTIVITY_CATEGORIES.filter(item => item !== 'users' || can('users.manage')))
 
 const category = computed<CmsActivityCategory>(() => {
   const value = route.query.category
@@ -117,7 +119,7 @@ const days = computed(() => {
         :aria-label="t('cms.activity.categoriesLabel')"
       >
         <NuxtLink
-          v-for="item in CMS_ACTIVITY_CATEGORIES"
+          v-for="item in categories"
           :key="item"
           :to="{ query: item === 'all' ? {} : { category: item } }"
           class="activity__tab"

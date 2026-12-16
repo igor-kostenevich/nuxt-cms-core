@@ -14,6 +14,11 @@ const ERROR_KEYS = {
   schema_sync: 'cms.errors.schemaSync',
   changed: 'cms.errors.changed',
   incomplete: 'cms.errors.incomplete',
+  last_owner: 'cms.errors.lastOwner',
+  self: 'cms.errors.self',
+  already_member: 'cms.errors.alreadyMember',
+  rate_limited: 'cms.errors.rateLimited',
+  wrong_state: 'cms.errors.wrongState',
   unknown: 'cms.errors.unknown',
 } as const satisfies Record<CmsDataErrorCode, string>
 

@@ -27,7 +27,6 @@ const form: SiteSettingsForm = {
   siteName: ' Site ',
   contactEmail: '',
   contactPhone: null,
-  maintenanceMode: true,
 }
 
 function postgrestError(code: string) {
@@ -66,7 +65,6 @@ describe('SettingsRepository.update', () => {
       site_name: 'Site',
       contact_email: null,
       contact_phone: null,
-      maintenance_mode: true,
     }])
     expect(calls.find(call => call.method === 'eq')?.args).toEqual(['id', 1])
   })

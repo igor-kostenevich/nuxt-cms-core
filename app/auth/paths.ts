@@ -7,6 +7,10 @@
 export const ADMIN_PATH = '/admin'
 export const EDIT_PATH = '/admin/edit'
 export const LOGIN_PATH = '/admin/login'
+/** Where a signed-in person without active CMS access learns why and what to do (015). */
+export const ACCESS_PATH = '/admin/access'
+/** Accepting an invitation: public, the token is in the fragment (015). */
+export const INVITE_PATH = '/admin/invite'
 
 export function isPathUnder(path: string, prefix: string): boolean {
   const lower = path.toLowerCase()
@@ -23,4 +27,8 @@ export function isEditPath(path: string): boolean {
 
 export function isLoginPath(path: string): boolean {
   return isPathUnder(path, LOGIN_PATH)
+}
+
+export function isAccessPath(path: string): boolean {
+  return isPathUnder(path, ACCESS_PATH)
 }

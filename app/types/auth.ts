@@ -20,7 +20,8 @@ export const CMS_PERMISSIONS = [
   'analytics.view',
   'analytics.manage',
 ] as const
-export const CMS_USER_STATUSES = ['active', 'disabled'] as const
+/** `pending`: accepted an invitation, waits for the owner — no privileges (015, C-133). */
+export const CMS_USER_STATUSES = ['pending', 'active', 'disabled'] as const
 
 export type CmsRole = (typeof CMS_ROLES)[number]
 export type CmsPermission = (typeof CMS_PERMISSIONS)[number]

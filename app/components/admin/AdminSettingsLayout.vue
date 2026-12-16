@@ -10,6 +10,10 @@ defineProps<{
 
 const { t } = useAdminI18n()
 const route = useRoute()
+// Settings are for the owner and admins; an editor has no menu item and gets
+// this explanation if the address is opened directly (015, C-135).
+const { can } = usePermissions()
+const allowed = computed(() => can('settings.update'))
 
 const items = [
   { to: '/admin/settings', key: 'general', icon: 'lucide:globe' },
@@ -24,7 +28,15 @@ function isCurrent(to: string) {
 
 <template>
   <AdminShell :title="t('cms.shell.nav.settings')">
-    <div class="settings-layout">
+    <AdminAlert
+      v-if="!allowed"
+      tone="info"
+      :title="t('cms.settings.noAccess')"
+    />
+    <div
+      v-else
+      class="settings-layout"
+    >
       <nav
         class="settings-nav"
         :aria-label="t('cms.settings.nav.label')"

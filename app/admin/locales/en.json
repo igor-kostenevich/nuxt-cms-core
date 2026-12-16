@@ -53,7 +53,6 @@
         "submissions": "Submissions",
         "content": "Content"
       },
-      "soon": "Coming soon",
       "logoutFailed": "Could not log out. Try again.",
       "menu": "Menu",
       "closeMenu": "Close menu"
@@ -62,10 +61,7 @@
       "siteName": "Site name",
       "contactEmail": "Contact email",
       "contactPhone": "Contact phone",
-      "maintenance": "Maintenance mode",
-      "maintenanceHint": "The public site does not use this flag yet. Saving only stores the value.",
       "save": "Save",
-      "readOnly": "You can view these settings, but you cannot change them.",
       "saved": "Settings saved.",
       "brand": {
         "title": "Brand",
@@ -153,7 +149,8 @@
         "enabled": "Collect visit statistics",
         "hint": "Takes effect the next time site pages are opened. Statistics collected before are kept.",
         "notConfigured": "Google Analytics is not set up by the developer, so no statistics are collected even when this is on."
-      }
+      },
+      "noAccess": "Site settings are available to the owner and administrators."
     },
     "validation": {
       "required": "Fill in this field.",
@@ -176,7 +173,12 @@
       "schemaChanged": "The site was updated. Reload the page to continue.",
       "schemaSync": "The site schema could not be updated on the server. Try again; if it repeats, ask the site administrator.",
       "changed": "Something changed here while you were confirming. Review it again.",
-      "incomplete": "Not every text is translated for the languages of the site. Add and publish the translations first."
+      "incomplete": "Not every text is translated for the languages of the site. Add and publish the translations first.",
+      "lastOwner": "The site must keep at least one active owner. Make someone else an owner first.",
+      "self": "Your own role and access cannot be changed here.",
+      "alreadyMember": "This person already has access or is waiting for it — see the list.",
+      "rateLimited": "Too many invitations in an hour. Try again a little later.",
+      "wrongState": "Something changed while you were looking. Refresh the page and try again."
     },
     "editor": {
       "toolbar": {
@@ -1106,6 +1108,7 @@
         "content": "Content",
         "media": "Media",
         "settings": "Settings",
+        "users": "Users",
         "submissions": "Submissions"
       },
       "today": "Today",
@@ -1181,7 +1184,19 @@
           "restore": "Restored a version of site texts “{name}” to the draft"
         },
         "analyticsOn": "Statistics collection turned on",
-        "analyticsOff": "Statistics collection turned off"
+        "analyticsOff": "Statistics collection turned off",
+        "user": {
+          "invite": "Invited {name}{roleSuffix}",
+          "invite_renew": "New link for {name}",
+          "invite_cancel": "Cancelled the invitation of {name}",
+          "join": "{name} accepted the invitation and waits for access",
+          "approve": "Gave access to {name}{roleSuffix}",
+          "reject": "Refused the request of {name}",
+          "role": "Role of {name}: {role}",
+          "disable": "Suspended {name}'s access",
+          "enable": "Restored {name}'s access",
+          "remove": "Removed {name}'s access"
+        }
       },
       "source": {
         "csv": "from a CSV import",
@@ -1367,6 +1382,186 @@
       },
       "previousValue": "was {value}",
       "visitsTotal": "visits"
+    },
+    "users": {
+      "title": "Users",
+      "ownerOnly": "Only the site owner can manage users.",
+      "retry": "Try again",
+      "you": "(You)",
+      "empty": "For now you are the only one on the team. Invite a colleague with “Invite”.",
+      "waitingBadge": "waiting for access",
+      "summary": {
+        "active": "Active: {count}",
+        "pending": "Waiting for access: {count}",
+        "invited": "Invitations: {count}"
+      },
+      "columns": {
+        "member": "Member",
+        "role": "Role",
+        "status": "Status",
+        "actions": "Actions"
+      },
+      "status": {
+        "pending": "Waiting for access",
+        "active": "Active",
+        "disabled": "Suspended",
+        "invited": "Invited · valid until {date}",
+        "expired": "Invitation expired"
+      },
+      "roleHint": {
+        "owner": "all rights, including the team and the site languages",
+        "admin": "edits and publishes, manages settings, submissions and analytics",
+        "editor": "edits texts and pages but does not publish"
+      },
+      "menu": {
+        "label": "Actions for {name}",
+        "renew": "New link",
+        "cancel": "Cancel invitation",
+        "reject": "Refuse request",
+        "enable": "Restore access",
+        "disable": "Suspend access",
+        "remove": "Remove access"
+      },
+      "invite": {
+        "open": "Invite",
+        "title": "Invite to the admin",
+        "email": "Person's email",
+        "role": "Role",
+        "how": "You will get a link and send it to the person yourself — in a messenger or by email. When they accept, you open access with the code on their screen.",
+        "create": "Create link",
+        "createdTitle": "Invitation for {email}",
+        "renewedTitle": "New link for {email}",
+        "oldLinkGone": "The previous link no longer works — send this one.",
+        "link": "Invitation link",
+        "copy": "Copy",
+        "copied": "Copied",
+        "copyFailed": "Could not copy. Select the link and copy it by hand.",
+        "next": "The link is valid until {date} and works once. Send it to the person. When they accept, the list shows a “Give access” button. The link is shown only now: if you lose it, create a new one from the row menu.",
+        "done": "Done"
+      },
+      "approve": {
+        "open": "Give access",
+        "title": "Give access · {name}",
+        "how": "Ask the person to read out the six-digit code on their screen and enter it here. This way you make sure that {name} gets access.",
+        "code": "Code from the person's screen",
+        "codeFormat": "The code is six digits.",
+        "codeWrong": "The code does not match. Ask the person again and re-enter it.",
+        "codeChanged": "Too many wrong attempts, so the code was changed. Ask the person for the new code on their screen.",
+        "submit": "Give access"
+      },
+      "confirm": {
+        "renew": {
+          "title": "Create a new link?",
+          "body": "The previous link for {name} will stop working. Send the person the new one.",
+          "action": "Create link"
+        },
+        "cancel": {
+          "title": "Cancel the invitation?",
+          "body": "The link for {name} will stop working. You can invite again at any time.",
+          "action": "Cancel invitation"
+        },
+        "reject": {
+          "title": "Refuse the request?",
+          "body": "{name} will not get access to the admin. Their account is not deleted.",
+          "action": "Refuse"
+        },
+        "disable": {
+          "title": "Suspend access?",
+          "body": "{name} loses access to the admin at once. Everything done stays. You can restore access at any time.",
+          "action": "Suspend"
+        },
+        "remove": {
+          "title": "Remove access?",
+          "body": "{name} leaves the list and loses access to the admin. The account and the changes stay. To give access back, invite them again.",
+          "action": "Remove access"
+        },
+        "owner": {
+          "title": "Change the role?",
+          "body": "{name}: {from} → {to}. An owner has all rights, including the team.",
+          "action": "Change role"
+        }
+      },
+      "done": {
+        "cancel": "Invitation cancelled.",
+        "reject": "Request refused.",
+        "disable": "{name}: access suspended.",
+        "enable": "{name}: access restored.",
+        "remove": "{name}: access removed.",
+        "role": "{name}: role changed.",
+        "approve": "{name}: access given."
+      },
+      "ownerWarning": "An owner has all rights, including the team: they can change the role or remove the access of other owners.",
+      "back": "Back"
+    },
+    "access": {
+      "toSite": "To the site",
+      "pending": {
+        "title": "Access is almost ready",
+        "body": "Tell the site owner this code — in a messenger or by phone. When they enter it, the admin opens.",
+        "codeLabel": "Your code: {code}",
+        "hint": "This page updates by itself as soon as access is open.",
+        "notYet": "Access is not open yet. Make sure the owner entered the code.",
+        "check": "Check access",
+        "newCode": "Get a new code"
+      },
+      "disabled": {
+        "title": "Access suspended",
+        "body": "The site owner suspended your access to the admin. Contact them to restore it."
+      },
+      "none": {
+        "title": "No access to the admin",
+        "body": "This account has no access to the site admin. If you were to be invited, ask the site owner to send you the link."
+      }
+    },
+    "invite": {
+      "title": "Invitation to the admin",
+      "loading": "Checking the invitation…",
+      "role": "You are invited as “{role}”: {hint}.",
+      "email": "Email",
+      "newPassword": "Choose a password",
+      "passwordHint": "At least {min} characters.",
+      "ownPassword": "Your password",
+      "ownPasswordHint": "You already have an account with this email — sign in with your password.",
+      "name": "Your name",
+      "nameHint": "This is how the team sees you.",
+      "accept": "Accept invitation",
+      "next": "The link is valid until {date}. After you accept, the site owner opens your access.",
+      "nameRequired": "Enter your name.",
+      "passwordShort": "The password must be at least {min} characters.",
+      "passwordRequired": "Enter your account's password.",
+      "signInFailed": "Could not sign in. Check the password; if you have not confirmed your email on the site, confirm it first.",
+      "accountAppeared": "An account with this email already exists. Sign in with its password.",
+      "invalid": {
+        "title": "The link no longer works",
+        "body": "This link was used, replaced by a new one, or cancelled. If you already accepted the invitation, sign in to the admin with the password you chose. If not, ask the site owner to send a new link."
+      },
+      "expired": {
+        "title": "The invitation has expired",
+        "body": "The link no longer works. Ask the site owner to send a new one."
+      },
+      "unavailable": {
+        "title": "Could not open the invitation",
+        "body": "The connection seems to have dropped. Try again; if it does not help, open the link later or contact the site owner."
+      },
+      "other_account": {
+        "title": "You are signed in with another account",
+        "body": "The invitation is for {email}, and you are signed in as {account}. Sign out to accept it.",
+        "switch": "Sign out and continue"
+      },
+      "site_accounts": {
+        "title": "Sign up on the site first",
+        "body": "Create an account on the site with {email}, then open this link again."
+      },
+      "retry": "Try again",
+      "signIn": "Sign in",
+      "no_token": {
+        "title": "Open the link again",
+        "body": "This address has no invitation in it. Open the link from the message again — in full, as it was sent to you. If you already accepted the invitation, sign in to the admin."
+      },
+      "uncertain": {
+        "title": "Could not confirm the result",
+        "body": "Your account was created, but no answer came back. Press “Try again” and we will finish accepting. Or sign in with the password you just chose."
+      }
     }
   }
 }

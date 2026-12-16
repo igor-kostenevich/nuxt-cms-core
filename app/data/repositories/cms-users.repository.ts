@@ -42,6 +42,21 @@ function isStatus(value: string): value is CmsUserStatus {
   return STATUSES.has(value)
 }
 
+/** A role from the database, or an error: the one guard for `cms_users` rows (015 reuses it). */
+export function toRole(value: string): CmsRole {
+  if (!isRole(value)) {
+    throw new CmsDataError('unknown', `Unexpected role "${value}".`)
+  }
+  return value
+}
+
+export function toStatus(value: string): CmsUserStatus {
+  if (!isStatus(value)) {
+    throw new CmsDataError('unknown', `Unexpected membership status "${value}".`)
+  }
+  return value
+}
+
 export function createCmsUsersRepository(request?: H3Event) {
   /**
    * Reads one membership through the session client.

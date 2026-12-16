@@ -58,7 +58,6 @@ const { handleSubmit, defineField, errors, submitCount, resetForm } = useForm({
     siteName: current?.siteName ?? '',
     contactEmail: current?.contactEmail ?? '',
     contactPhone: current?.contactPhone ?? '',
-    maintenanceMode: current?.maintenanceMode ?? false,
   },
   validationSchema: {
     siteName: required(),
@@ -77,7 +76,6 @@ const fieldOptions = () => ({
 const [siteName, siteNameProps] = defineField('siteName', fieldOptions)
 const [contactEmail, contactEmailProps] = defineField('contactEmail', fieldOptions)
 const [contactPhone, contactPhoneProps] = defineField('contactPhone', fieldOptions)
-const [maintenanceMode] = defineField('maintenanceMode')
 
 // Statistics (013): the owner's switch, saved at once and apart from the form.
 // It only says whether the site may collect; whether analytics is set up at
@@ -115,7 +113,6 @@ const onSubmit = handleSubmit(async (values) => {
       siteName: values.siteName,
       contactEmail: values.contactEmail,
       contactPhone: values.contactPhone,
-      maintenanceMode: values.maintenanceMode,
     })
 
     if (multilingual.value) {
@@ -132,7 +129,6 @@ const onSubmit = handleSubmit(async (values) => {
         siteName: next.siteName,
         contactEmail: next.contactEmail ?? '',
         contactPhone: next.contactPhone ?? '',
-        maintenanceMode: next.maintenanceMode,
       },
     })
     saved.value = true
@@ -158,11 +154,6 @@ const onSubmit = handleSubmit(async (values) => {
       novalidate
       @submit="onSubmit"
     >
-      <AdminAlert
-        v-if="!canUpdate"
-        tone="info"
-        :title="t('cms.settings.readOnly')"
-      />
       <AdminAlert
         v-if="saved"
         tone="success"
@@ -251,12 +242,6 @@ const onSubmit = handleSubmit(async (values) => {
         name="contactPhone"
         type="tel"
         autocomplete="tel"
-      />
-      <AdminSwitch
-        v-model="maintenanceMode"
-        :label="t('cms.settings.maintenance')"
-        :hint="t('cms.settings.maintenanceHint')"
-        :disabled="!canUpdate || saving"
       />
 
       <AdminButton

@@ -22,6 +22,16 @@ export type CmsDataErrorCode =
   | 'changed'
   /** A publication would leave texts of an active language untranslated (020-2). */
   | 'incomplete'
+  /** The site must keep at least one active owner (015). */
+  | 'last_owner'
+  /** Your own access is not changed on the team screen (015). */
+  | 'self'
+  /** The person already has access or waits for it (015). */
+  | 'already_member'
+  /** Too many actions in a short time (015: invitations). */
+  | 'rate_limited'
+  /** The action does not fit the member's state, e.g. a waiting member is changed before access opens (015). */
+  | 'wrong_state'
   | 'unknown'
 
 /** Serializable part of a CmsDataError, kept in `data` so the code survives wrapping. */

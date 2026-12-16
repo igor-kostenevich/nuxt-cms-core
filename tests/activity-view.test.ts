@@ -273,3 +273,38 @@ describe('describeActivity: site texts (010c, C-21)', () => {
     expect(describeActivity(texts({ action: 'purge' }), lookups()).title).toContain('purge')
   })
 })
+
+describe('team events (015)', () => {
+  const user = (overrides: Partial<CmsActivityEvent>) => event({
+    action: 'invite',
+    entityType: 'user',
+    entityId: '00000000-0000-4000-8000-0000000000c1',
+    entityLabel: 'olena@example.test',
+    locale: null,
+    revisionId: null,
+    details: { role: 'editor' },
+    ...overrides,
+  })
+
+  it('names the person and the known role, and links to the team for the owner', () => {
+    expect(describeActivity(user({}), lookups())).toEqual({
+      title: 'Запрошено olena@example.test (Редактор)',
+      link: '/admin/users',
+    })
+    expect(describeActivity(user({ action: 'role', details: { from: 'editor', to: 'admin' } }), lookups()).title)
+      .toBe('Роль olena@example.test: Адміністратор')
+  })
+
+  it('has a sentence for every team action in both languages', () => {
+    for (const action of ['invite', 'invite_renew', 'invite_cancel', 'join', 'approve', 'reject', 'role', 'disable', 'enable', 'remove']) {
+      expect(describeActivity(user({ action }), lookups()).title).not.toContain('{')
+      expect(describeActivity(user({ action }), lookups({ t: translate(en) })).title).not.toContain('{')
+    }
+  })
+
+  it('ignores an unknown role in details and gives no link without users.manage', () => {
+    expect(describeActivity(user({ details: { role: '<b>boss</b>' } }), lookups()).title).toBe('Запрошено olena@example.test')
+    expect(describeActivity(user({}), lookups({ can: () => false })).link).toBeNull()
+    expect(describeActivity(user({ action: 'purge' }), lookups()).title).toContain('purge')
+  })
+})

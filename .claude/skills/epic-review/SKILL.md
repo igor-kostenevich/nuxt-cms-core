@@ -1,6 +1,6 @@
 ---
 name: epic-review
-description: Orchestrated review of a finished epic of nuxt-cms-core. Resolves its scope automatically (checkout, HEAD, base, implementation record, MASTER_PLAN section, staged/unstaged/untracked files, content fingerprint), reads the test environment allowed for the epic from the local config, dispatches five agents in parallel — verify (machine checks), review-spec, review-arch, review-security, review-correctness — then verifies important findings and produces one report. Usage: "/epic-review 010c", "/epic-review 010c deep", "/epic-review 010c recheck", "/epic-review 010c deep recheck".
+description: Orchestrated review of a finished epic of nuxt-cms-core. Resolves its scope automatically (checkout, HEAD, base, implementation record, MASTER_PLAN section, staged/unstaged/untracked files, content fingerprint), reads the test environment allowed for the epic from the local config, dispatches five agents in parallel — verify (machine checks), review-spec (incl. UX, Client-first C-132), review-arch, review-security, review-correctness — then verifies important findings and produces one report. Usage: "/epic-review 010c", "/epic-review 010c deep", "/epic-review 010c recheck", "/epic-review 010c deep recheck".
 argument-hint: "<epic id> [deep] [recheck]"
 ---
 
@@ -106,6 +106,8 @@ Changed files (status):
 Notes: changed files are the starting point, not a limit. Read callers, callees, shared mechanisms and earlier migrations when they affect correctness. Read-only.
 ```
 
+`review-spec` also gets the paths of screenshots of the epic's admin screens, when the implementation record lists them (UX axis, C-132).
+
 `verify` also gets: the epic id and the main root. It reads the local config and runs database checks only through `.claude/skills/epic-review/with-test-db.sh`, which fetches the DB URL in its own shell context. Do not pass a URL, a password or a variable. If the local config has no entry for the epic, say so in `verify`'s input; it will then block the database checks.
 
 | Agent | Standard | Deep |
@@ -181,7 +183,7 @@ Which agents run, by the paths changed since the previous manifest (compare `las
 - `review-security` — when the changes touch migrations, grants, RPC, `app/auth/**`, `app/data/**`, `server/**`, middleware, `app/pages/admin/**`, `app/primitives/link.ts` or `rich-text.ts`, even if security had no findings before.
 - `review-correctness` — when the changes touch `app/data/**`, repositories, composables, SQL functions, editor logic, or migrations.
 - `review-arch` — when the changes add or move files across Core zones (`app/components/cms/`, `app/primitives/`, `app/editor/`, `app/admin/`, `app/components/admin/`) or change imports.
-- `review-spec` — when the record, MASTER_PLAN or a public contract changed.
+- `review-spec` — when the record, MASTER_PLAN, a public contract or an admin screen / locale string changed (UX axis).
 
 Then redo §1.2, §4, §5 and §6.1 for the whole epic.
 
@@ -230,6 +232,9 @@ Never update `last.manifest` before the run finished. A failed or interrupted ru
 
 ### Потребує перевірки
 - [A-4] потенційна проблема — спосіб підтвердження
+
+### UX (Client-first)
+- [U-1] що незрозуміло клієнту в основному сценарії — екран, рядок, вплив (severity за впливом; знахідка, що не дає клієнту завершити основний сценарій, — блокер)
 
 ### Accepted limitations
 - погоджені обмеження, які не виправляємо в цьому scope

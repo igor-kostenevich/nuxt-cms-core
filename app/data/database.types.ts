@@ -300,6 +300,36 @@ export type Database = {
         }
         Relationships: []
       }
+      cms_invitations: {
+        Row: {
+          created_at: string
+          email: string
+          expires_at: string
+          id: string
+          invited_by: string | null
+          role: string
+          token_hash: string
+        }
+        Insert: {
+          created_at?: string
+          email: string
+          expires_at: string
+          id?: string
+          invited_by?: string | null
+          role?: string
+          token_hash: string
+        }
+        Update: {
+          created_at?: string
+          email?: string
+          expires_at?: string
+          id?: string
+          invited_by?: string | null
+          role?: string
+          token_hash?: string
+        }
+        Relationships: []
+      }
       cms_languages: {
         Row: {
           active: boolean
@@ -758,21 +788,36 @@ export type Database = {
       }
       cms_users: {
         Row: {
+          approval_attempts: number
+          approval_code: string | null
+          approved_at: string | null
+          approved_by: string | null
           created_at: string
+          display_name: string | null
           role: string
           status: string
           updated_at: string
           user_id: string
         }
         Insert: {
+          approval_attempts?: number
+          approval_code?: string | null
+          approved_at?: string | null
+          approved_by?: string | null
           created_at?: string
+          display_name?: string | null
           role: string
           status: string
           updated_at?: string
           user_id: string
         }
         Update: {
+          approval_attempts?: number
+          approval_code?: string | null
+          approved_at?: string | null
+          approved_by?: string | null
           created_at?: string
+          display_name?: string | null
           role?: string
           status?: string
           updated_at?: string
@@ -797,6 +842,18 @@ export type Database = {
         }
         Returns: undefined
       }
+      cms_activity_log_as: {
+        Args: {
+          event_action: string
+          event_actor: string
+          event_details?: Json
+          event_entity_id: string
+          event_entity_label: string
+          event_entity_type: string
+        }
+        Returns: undefined
+      }
+      cms_approval_code: { Args: never; Returns: string }
       cms_can: { Args: { requested: string }; Returns: boolean }
       cms_content_get: { Args: { address: string; doc: Json }; Returns: Json }
       cms_content_remove: {
@@ -1154,6 +1211,44 @@ export type Database = {
           submission_id: string
         }[]
       }
+      cms_invitation_cancel: {
+        Args: { invitation: string }
+        Returns: undefined
+      }
+      cms_invitation_create: {
+        Args: { invite_email: string; invite_role?: string }
+        Returns: {
+          expires_at: string
+          id: string
+          token: string
+        }[]
+      }
+      cms_invitation_finalize: {
+        Args: { member: string; member_name: string; token_hash: string }
+        Returns: string
+      }
+      cms_invitation_hash: { Args: { token: string }; Returns: string }
+      cms_invitation_inspect: {
+        Args: { token_hash: string }
+        Returns: {
+          account_exists: boolean
+          email: string
+          expired: boolean
+          expires_at: string
+          role: string
+        }[]
+      }
+      cms_invitation_rate_check: { Args: never; Returns: undefined }
+      cms_invitation_renew: {
+        Args: { invitation: string }
+        Returns: {
+          expires_at: string
+          id: string
+          token: string
+        }[]
+      }
+      cms_invitation_token: { Args: never; Returns: string }
+      cms_invitation_ttl: { Args: never; Returns: string }
       cms_is_focal: { Args: { value: Json }; Returns: boolean }
       cms_item_discard: {
         Args: {
@@ -1437,6 +1532,17 @@ export type Database = {
           source: string
         }[]
       }
+      cms_member_status: { Args: { member: string }; Returns: string }
+      cms_my_access: {
+        Args: never
+        Returns: {
+          approval_code: string
+          display_name: string
+          role: string
+          status: string
+        }[]
+      }
+      cms_my_access_new_code: { Args: never; Returns: string }
       cms_page_check_draft_shape: {
         Args: { next_content: Json; target_locale: string }
         Returns: undefined
@@ -1921,6 +2027,65 @@ export type Database = {
       cms_texts_working: {
         Args: { document: string; target_locale: string }
         Returns: Json
+      }
+      cms_user_approve: {
+        Args: { approve_role: string; code: string; target: string }
+        Returns: string
+      }
+      cms_user_email: { Args: { target: string }; Returns: string }
+      cms_user_reject: { Args: { target: string }; Returns: undefined }
+      cms_user_remove: { Args: { target: string }; Returns: undefined }
+      cms_user_set_role: {
+        Args: { next_role: string; target: string }
+        Returns: undefined
+      }
+      cms_user_set_status: {
+        Args: { next_status: string; target: string }
+        Returns: undefined
+      }
+      cms_user_target: {
+        Args: { target: string }
+        Returns: {
+          approval_attempts: number
+          approval_code: string | null
+          approved_at: string | null
+          approved_by: string | null
+          created_at: string
+          display_name: string | null
+          role: string
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "cms_users"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      cms_users_manage_lock: { Args: never; Returns: undefined }
+      cms_users_overview: {
+        Args: never
+        Returns: {
+          created_at: string
+          display_name: string
+          email: string
+          expires_at: string
+          id: string
+          is_self: boolean
+          kind: string
+          last_sign_in_at: string
+          role: string
+          status: string
+        }[]
+      }
+      cms_users_waiting: {
+        Args: never
+        Returns: {
+          invited: number
+          pending: number
+        }[]
       }
     }
     Enums: {

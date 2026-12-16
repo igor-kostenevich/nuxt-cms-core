@@ -1,7 +1,7 @@
 import type { CmsAuthIdentity, CmsLoginResult, CmsMembership, CmsUser } from '../types/auth'
 import { roleCan } from './permissions'
 import { safeRedirect } from './redirect'
-import { isEditPath } from './paths'
+import { isAccessPath, isEditPath } from './paths'
 
 export interface CmsAuthSnapshot {
   authenticated: boolean
@@ -43,9 +43,13 @@ export function sessionFromAccess(
   }
 }
 
-/** Password was already accepted. Membership decides whether the CMS session stays. */
+/**
+ * Password was already accepted. Membership decides whether the CMS session stays.
+ * A waiting (pending) or suspended member keeps the session: the access screen
+ * tells them their state (015). Without a membership the CMS form signs out.
+ */
 export function loginAccess(membership: CmsMembership | null): CmsLoginResult {
-  if (membership?.status !== 'active') {
+  if (!membership) {
     return { ok: false, reason: 'no_cms_access' }
   }
 
@@ -56,11 +60,13 @@ export type CmsAuthGate =
   | { action: 'allow' }
   | { action: 'login', redirect: string }
   | { action: 'home' }
+  | { action: 'access' }
 
 /**
  * Where an /admin request goes.
- * A signed-in site user without CMS access is sent home and is not signed out.
- * They are not shown an admin screen.
+ * A signed-in person without active CMS access (waiting, suspended, or a site
+ * user without a membership) gets the access screen: it says why and what to
+ * do, never a login loop or a bare 403 (015). They are not signed out.
  */
 export function cmsAuthGate(
   path: string,
@@ -75,7 +81,7 @@ export function cmsAuthGate(
   }
 
   if (!snapshot.user) {
-    return { action: 'home' }
+    return isAccessPath(path) ? { action: 'allow' } : { action: 'access' }
   }
 
   if (isEditPath(path) && !roleCan(snapshot.user.role, 'pages.edit')) {

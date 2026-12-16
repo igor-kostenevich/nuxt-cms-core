@@ -86,6 +86,14 @@ const ERROR_CODES: Record<string, CmsDataErrorCode> = {
   CMSID: 'validation',
   CMSNO: 'validation',
   CMSSR: 'validation',
+  // 015: the team. The last active owner, one's own access, a member invited
+  // again, too many invitations, a waiting member. (CMSIN, an invitation no
+  // longer valid, reaches only the server routes: they answer with a reason.)
+  CMSLO: 'last_owner',
+  CMSSE: 'self',
+  CMSAM: 'already_member',
+  CMSRL: 'rate_limited',
+  CMSST: 'wrong_state',
 }
 
 function toErrorCode(code: string): CmsDataErrorCode {

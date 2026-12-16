@@ -1,6 +1,6 @@
 import { UUID_PATTERN as UUID } from '../data/ids'
 import type { CmsActivityEvent } from '../types/activity'
-import type { CmsPermission } from '../types/auth'
+import { CMS_ROLES, type CmsPermission } from '../types/auth'
 import { editorUrl } from './edit-path'
 import { humanize, pageName } from './forms-view'
 
@@ -306,8 +306,35 @@ export function describeActivity(event: CmsActivityEvent, lookups: ActivityLooku
       return settingsRow(event, lookups)
     case 'submission':
       return submissionRow(event, lookups)
+    case 'user':
+      return userRow(event, lookups)
     default:
       return { title: t('cms.activity.events.unknown', { action: event.action, name: label || event.entityType }), link: null }
+  }
+}
+
+const USER_ACTIONS = ['invite', 'invite_renew', 'invite_cancel', 'join', 'approve', 'reject', 'role', 'disable', 'enable', 'remove']
+
+/**
+ * The team (015): who was invited, joined, got access or lost it. Only the
+ * owner sees these events (RLS); the email is a snapshot, plain text. The role
+ * comes from details and is used only if it is a known role.
+ */
+function userRow(event: CmsActivityEvent, lookups: ActivityLookups): ActivityRow {
+  const { t } = lookups
+  const name = event.entityLabel ?? ''
+
+  if (!USER_ACTIONS.includes(event.action)) {
+    return { title: t('cms.activity.events.unknown', { action: event.action, name }), link: null }
+  }
+
+  const roleKey = event.action === 'role' ? event.details?.to : event.details?.role
+  const role = typeof roleKey === 'string' && (CMS_ROLES as readonly string[]).includes(roleKey) ? t(`cms.roles.${roleKey}`) : ''
+
+  return {
+    // The role in brackets only when it is known: no empty «()» for an older event.
+    title: t(`cms.activity.events.user.${event.action}`, { name, role, roleSuffix: role ? ` (${role})` : '' }),
+    link: lookups.can('users.manage') ? '/admin/users' : null,
   }
 }
 

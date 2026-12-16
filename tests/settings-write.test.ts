@@ -7,12 +7,10 @@ describe('toSettingsWrite', () => {
       siteName: '  North  ',
       contactEmail: '  ',
       contactPhone: null,
-      maintenanceMode: true,
     })).toEqual({
       site_name: 'North',
       contact_email: null,
       contact_phone: null,
-      maintenance_mode: true,
     })
   })
 
@@ -21,12 +19,10 @@ describe('toSettingsWrite', () => {
       siteName: 'North',
       contactEmail: ' ada@example.com ',
       contactPhone: ' +380 67 123 45 67 ',
-      maintenanceMode: false,
     })).toEqual({
       site_name: 'North',
       contact_email: 'ada@example.com',
       contact_phone: '+380 67 123 45 67',
-      maintenance_mode: false,
     })
   })
 })

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useForm } from 'vee-validate'
 import { adminErrorKey } from '../../admin/error-key'
+import { ACCESS_PATH } from '../../auth/paths'
 import { safeRedirect } from '../../auth/redirect'
 import { useAdminI18n } from '../../admin/useAdminI18n'
 import { useAdminValidation } from '../../admin/useAdminValidation'
@@ -16,7 +17,7 @@ const { all, required, email: emailRule, password: passwordRule } = useAdminVali
 const submitting = ref(false)
 const message = ref('')
 
-const { user, ensure, login, error } = useCmsAuth()
+const { user, authenticated, ensure, login, error } = useCmsAuth()
 
 // The login form is the way out of a broken session, so a session read error
 // must not fail the page. It is shown in the alert above the form instead.
@@ -24,6 +25,10 @@ await ensure().catch(() => undefined)
 
 if (user.value) {
   await navigateTo(safeRedirect(route.query.redirect))
+} else if (authenticated.value) {
+  // Signed in without active access (waiting, suspended, a site account): the
+  // access screen says why; the login form would only loop (015).
+  await navigateTo(ACCESS_PATH)
 }
 
 const { handleSubmit, defineField, errors, submitCount } = useForm({
@@ -92,214 +97,100 @@ async function onDevLogin(accountEmail: string) {
 </script>
 
 <template>
-  <AdminRoot class="login">
-    <div class="login__panel">
-      <div class="login__brand">
-        <div
-          class="login__mark"
-          aria-hidden="true"
-        >
-          {{ t('cms.common.mark') }}
-        </div>
-        <p class="login__caption">
-          {{ t('cms.common.caption') }}
+  <AdminAuthLayout :title="t('cms.login.title')">
+    <form
+      class="login__form"
+      method="post"
+      novalidate
+      @submit="onSubmit"
+    >
+      <AdminAlert
+        v-if="error"
+        tone="danger"
+        :title="t(adminErrorKey(error))"
+      />
+      <AdminAlert
+        v-if="message"
+        tone="danger"
+        :title="message"
+      />
+
+      <AdminInput
+        v-model="email"
+        v-bind="emailProps"
+        :label="t('cms.login.email')"
+        :placeholder="t('cms.common.emailPlaceholder')"
+        :error="errors.email"
+        :disabled="submitting"
+        name="email"
+        type="email"
+        autocomplete="username"
+        required
+      >
+        <template #leading>
+          <Icon
+            name="lucide:mail"
+            aria-hidden="true"
+          />
+        </template>
+      </AdminInput>
+
+      <AdminInput
+        v-model="password"
+        v-bind="passwordProps"
+        :label="t('cms.login.password')"
+        :placeholder="t('cms.login.passwordPlaceholder')"
+        :error="errors.password"
+        :disabled="submitting"
+        name="password"
+        type="password"
+        autocomplete="current-password"
+        required
+      >
+        <template #leading>
+          <Icon
+            name="lucide:lock"
+            aria-hidden="true"
+          />
+        </template>
+      </AdminInput>
+
+      <AdminButton
+        class="login__submit"
+        type="submit"
+        variant="primary"
+        size="md"
+        :loading="submitting"
+      >
+        {{ t('cms.login.submit') }}
+      </AdminButton>
+
+      <div
+        v-if="devLogins.length"
+        class="login__dev"
+      >
+        <p class="login__dev-label">
+          Dev
         </p>
-      </div>
-
-      <section class="login__card">
-        <h1 class="login__title">
-          {{ t('cms.login.title') }}
-        </h1>
-
-        <form
-          class="login__form"
-          method="post"
-          novalidate
-          @submit="onSubmit"
-        >
-          <AdminAlert
-            v-if="error"
-            tone="danger"
-            :title="t(adminErrorKey(error))"
-          />
-          <AdminAlert
-            v-if="message"
-            tone="danger"
-            :title="message"
-          />
-
-          <AdminInput
-            v-model="email"
-            v-bind="emailProps"
-            :label="t('cms.login.email')"
-            :placeholder="t('cms.common.emailPlaceholder')"
-            :error="errors.email"
-            :disabled="submitting"
-            name="email"
-            type="email"
-            autocomplete="username"
-            required
-          >
-            <template #leading>
-              <Icon
-                name="lucide:mail"
-                aria-hidden="true"
-              />
-            </template>
-          </AdminInput>
-
-          <AdminInput
-            v-model="password"
-            v-bind="passwordProps"
-            :label="t('cms.login.password')"
-            :placeholder="t('cms.login.passwordPlaceholder')"
-            :error="errors.password"
-            :disabled="submitting"
-            name="password"
-            type="password"
-            autocomplete="current-password"
-            required
-          >
-            <template #leading>
-              <Icon
-                name="lucide:lock"
-                aria-hidden="true"
-              />
-            </template>
-          </AdminInput>
-
+        <div class="login__dev-actions">
           <AdminButton
-            class="login__submit"
-            type="submit"
-            variant="primary"
-            size="md"
-            :loading="submitting"
+            v-for="account in devLogins"
+            :key="account.email"
+            type="button"
+            variant="secondary"
+            size="sm"
+            :disabled="submitting"
+            @click="onDevLogin(account.email)"
           >
-            {{ t('cms.login.submit') }}
+            {{ t(`cms.roles.${account.role}`) }}
           </AdminButton>
-
-          <div
-            v-if="devLogins.length"
-            class="login__dev"
-          >
-            <p class="login__dev-label">
-              Dev
-            </p>
-            <div class="login__dev-actions">
-              <AdminButton
-                v-for="account in devLogins"
-                :key="account.email"
-                type="button"
-                variant="secondary"
-                size="sm"
-                :disabled="submitting"
-                @click="onDevLogin(account.email)"
-              >
-                {{ t(`cms.roles.${account.role}`) }}
-              </AdminButton>
-            </div>
-          </div>
-        </form>
-      </section>
-    </div>
-  </AdminRoot>
+        </div>
+      </div>
+    </form>
+  </AdminAuthLayout>
 </template>
 
 <style scoped>
-.login {
-  position: relative;
-  display: flex;
-  justify-content: center;
-  min-height: 100vh;
-  padding: calc(var(--cms-space-16) * 2) var(--cms-space-4) var(--cms-space-12);
-  overflow: hidden;
-}
-
-/* Decorative background shapes. Their geometry belongs to this screen only, so it is not tokenised. */
-.login::before,
-.login::after {
-  content: "";
-  position: absolute;
-  border-radius: var(--cms-radius-full);
-  filter: blur(var(--cms-space-16));
-  pointer-events: none;
-}
-
-.login::before {
-  top: 270px;
-  left: -96px;
-  width: 288px;
-  height: 288px;
-  background: var(--cms-primary-subtle);
-  opacity: 0.7;
-}
-
-.login::after {
-  top: 552px;
-  right: -80px;
-  width: 256px;
-  height: 256px;
-  background: var(--cms-neutral-100);
-  opacity: 0.9;
-}
-
-.login__panel {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--cms-space-6);
-  width: min(100%, 28rem);
-}
-
-.login__brand {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--cms-space-3);
-}
-
-.login__mark {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 56px;
-  height: 56px;
-  border-radius: var(--cms-radius-lg);
-  background: var(--cms-primary);
-  box-shadow: var(--cms-shadow-sm);
-  color: var(--cms-primary-foreground);
-  font-size: var(--cms-type-h3-size);
-  font-weight: var(--cms-type-h3-weight);
-  line-height: var(--cms-type-h3-line);
-}
-
-.login__caption {
-  margin: 0;
-  color: var(--cms-text-secondary);
-  font-size: var(--cms-type-helper-size);
-  font-weight: var(--cms-type-helper-weight);
-  line-height: var(--cms-type-helper-line);
-  text-align: center;
-}
-
-.login__card {
-  width: 100%;
-  padding: var(--cms-space-6);
-  border: var(--cms-border-width) solid var(--cms-border);
-  border-radius: var(--cms-radius-lg);
-  background: var(--cms-card);
-  box-shadow: var(--cms-shadow-md);
-}
-
-.login__title {
-  margin: 0 0 var(--cms-space-5);
-  font-size: var(--cms-type-h1-size);
-  font-weight: var(--cms-type-h1-weight);
-  line-height: var(--cms-type-h1-line);
-}
-
 .login__form {
   display: flex;
   flex-direction: column;
