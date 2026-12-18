@@ -1614,7 +1614,7 @@ read → draft → edit → publish до локалізації; Collections п�
 
 ### 013 — Analytics
 
-`in progress` (реалізовано, рев'ю) · Фаза 3
+`done` (2026-12-18) · Фаза 3 · [запис](./implementation/013-analytics.md) · `/epic-review 013` — OK з зауваженнями, виправлено; інтеграційна перевірка на тестовій GA4 Property пройдена (звіти, деталізація, квота, відмова від аналітики)
 
 *Змінено (C-97):* замість універсального «Integrations (перший живий provider)». Integrations у V1 немає,
 сповіщення форм — Client Project через `cms:forms:submitted`.

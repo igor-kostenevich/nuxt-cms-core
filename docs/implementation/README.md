@@ -44,7 +44,7 @@
 | 010c | Texts & Translation Management (010c-1…4) | 2 | `done` (010c-1…4; recheck 2026-12-03) | [010c](./010c-texts.md) |
 | 011 | Forms infrastructure | 3 | `done` | [011](./011-forms.md) |
 | 012 | Activity (Admin UI + Restore) | 3 | `done` | [012](./012-activity.md) |
-| 013 | Analytics (GA4, C-113…C-118) | 3 | `in progress` (рев'ю) | [013](./013-analytics.md) |
+| 013 | Analytics (GA4, C-113…C-118) | 3 | `done` (2026-12-18; рев'ю — OK з зауваженнями, виправлено; інтеграційна перевірка на тестовій GA4 Property пройдена) | [013](./013-analytics.md) |
 | 014 | Pages / Content: самостійні записи | 4 | `done` | [014](./014-content.md) |
 | 015 | Users & Access Management | 4 | `done` (2026-12-16; recheck — READY WITH ACCEPTED LIMITATIONS) | [015](./015-users.md) |
 | 023 | Account & Authentication UX | 4 | `todo` — наступний для планування | — |
