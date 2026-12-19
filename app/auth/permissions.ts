@@ -5,7 +5,7 @@ export { CMS_PERMISSIONS } from '../types/auth'
 /**
  * Static role → permission map for V1.
  *
- * The same matrix is duplicated in `cms_can()` (newest definition: the activity migration).
+ * The same matrix is duplicated in `cms_can()` (newest definition: 20261224100000_cms_recovery_session).
  * UI checks are not a security boundary: RLS calls the SQL function.
  * Keep the two copies identical; tests/permissions-sync.test.ts fails when they drift.
  */

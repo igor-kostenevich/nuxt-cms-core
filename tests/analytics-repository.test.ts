@@ -30,8 +30,8 @@ describe('analytics repository', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/cms/analytics/overview', { query: { from: '2026-11-01', to: '2026-11-07' } })
   })
 
-  it('maps 401 and 403 to permission_denied', async () => {
-    expect((await failWith({ statusCode: 401 })).code).toBe('permission_denied')
+  it('maps 401 to auth_rejected (no valid session, 023) and 403 to permission_denied', async () => {
+    expect((await failWith({ statusCode: 401 })).code).toBe('auth_rejected')
     expect((await failWith({ statusCode: 403 })).code).toBe('permission_denied')
   })
 

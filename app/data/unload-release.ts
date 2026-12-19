@@ -1,4 +1,5 @@
 import type { H3Event } from 'h3'
+import { tokenFitsTab } from './session-guard'
 import { readSupabasePublicConfig } from './supabase'
 
 /**
@@ -29,7 +30,11 @@ export function createUnloadRelease(request?: H3Event) {
 
   /** Calls the release function synchronously, so the request survives the tab closing. */
   function release(rpc: string, body: Record<string, unknown>): void {
-    if (!unload?.accessToken) {
+    // Never with another account's token (023): the cache may have been
+    // refreshed after a sign-in in a neighbouring tab. The token of this tab's
+    // user is used even after its session ended — the lock is that user's, and
+    // the token keeps working until it expires; without one the lock runs out.
+    if (!unload?.accessToken || !tokenFitsTab(unload.accessToken)) {
       return
     }
 

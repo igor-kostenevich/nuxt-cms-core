@@ -134,6 +134,12 @@ export interface CmsRuntimeConfig {
   supabaseKey: string
   /** GA4 measurement ID (`G-…`), NUXT_PUBLIC_CMS_ANALYTICS_MEASUREMENT_ID. Empty: no tracking. */
   analyticsMeasurementId: string
+  /**
+   * «Forgot password?» by email (023, C-138), NUXT_PUBLIC_CMS_PASSWORD_RECOVERY.
+   * Only `true` turns it on, once the project's Auth has its own SMTP and the
+   * `/admin/recovery` redirect URL. A property of the environment, not of the site.
+   */
+  passwordRecovery: boolean | string
 }
 
 export function defineCmsConfig(config: CmsConfig): CmsConfig {

@@ -216,6 +216,24 @@ export function createUsersRepository(request?: H3Event) {
     return data
   }
 
+  /**
+   * Sets the caller's own name (023, C-137); only an active member
+   * (`wrong_state` otherwise). Returns the name as saved (trimmed).
+   */
+  async function setMyName(name: string): Promise<string> {
+    const { data, error } = await client().rpc('cms_my_name_set', { new_name: name })
+
+    if (error) {
+      throw toCmsDataError(error, 'Failed to save your name')
+    }
+
+    if (typeof data !== 'string') {
+      throw new CmsDataError('unknown', 'The saved name was not returned.')
+    }
+
+    return data
+  }
+
   return {
     list,
     waiting,
@@ -229,5 +247,6 @@ export function createUsersRepository(request?: H3Event) {
     remove,
     myAccess,
     newCode,
+    setMyName,
   }
 }

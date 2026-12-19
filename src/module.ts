@@ -166,10 +166,13 @@ export default defineNuxtModule({
 
     // analyticsMeasurementId (013): NUXT_PUBLIC_CMS_ANALYTICS_MEASUREMENT_ID at
     // runtime. Set it for production only; without it the site loads no tag.
+    // passwordRecovery (023): NUXT_PUBLIC_CMS_PASSWORD_RECOVERY=true where the
+    // project's Auth can send email; off by default.
     publicRuntimeConfig.cms = {
       supabaseUrl: process.env.SUPABASE_URL ?? '',
       supabaseKey: process.env.SUPABASE_KEY ?? '',
       analyticsMeasurementId: '',
+      passwordRecovery: false,
       ...publicRuntimeConfig.cms,
     }
 

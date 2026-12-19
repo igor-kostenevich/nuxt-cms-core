@@ -3,6 +3,9 @@ import { roleCan } from './permissions'
 import { safeRedirect } from './redirect'
 import { isAccessPath, isEditPath } from './paths'
 
+/** The key the session snapshot is cached under (useCmsAuth); the admin reads and refreshes it by this key. */
+export const CMS_SESSION_KEY = 'cms:auth-session'
+
 export interface CmsAuthSnapshot {
   authenticated: boolean
   user: CmsUser | null
@@ -39,6 +42,7 @@ export function sessionFromAccess(
       email: identity.email,
       role: membership.role,
       status: 'active',
+      displayName: membership.displayName,
     },
   }
 }

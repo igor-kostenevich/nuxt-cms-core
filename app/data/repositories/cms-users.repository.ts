@@ -17,6 +17,7 @@ interface CmsUserRow {
   user_id: string
   role: string
   status: string
+  display_name: string | null
 }
 
 const ROLES = new Set<string>(CMS_ROLES)
@@ -31,6 +32,7 @@ function toMembership(row: CmsUserRow): CmsMembership {
     userId: row.user_id,
     role: row.role,
     status: row.status,
+    displayName: row.display_name,
   }
 }
 
@@ -66,7 +68,7 @@ export function createCmsUsersRepository(request?: H3Event) {
   async function getByUserId(userId: string): Promise<CmsMembership | null> {
     const { data, error } = await getSupabaseAuthClient(request)
       .from(TABLE)
-      .select('user_id, role, status')
+      .select('user_id, role, status, display_name')
       .eq('user_id', userId)
       .maybeSingle<CmsUserRow>()
 

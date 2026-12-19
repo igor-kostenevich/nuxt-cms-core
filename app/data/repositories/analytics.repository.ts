@@ -16,7 +16,8 @@ export function createAnalyticsRepository() {
     }
     catch (cause) {
       const status = (cause as { statusCode?: number }).statusCode
-      const code = status === 401 || status === 403 ? 'permission_denied' : 'unknown'
+      // 401: the route found no valid session (023); 403: the session lacks the right.
+      const code = status === 401 ? 'auth_rejected' : status === 403 ? 'permission_denied' : 'unknown'
       throw new CmsDataError(code, 'Failed to load analytics', { cause })
     }
   }

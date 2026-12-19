@@ -1,4 +1,4 @@
-import { isAdminPath, isLoginPath } from './paths'
+import { isAdminPath, isInvitePath, isLoginPath, isRecoveryPath } from './paths'
 
 const FALLBACK = '/admin'
 
@@ -47,6 +47,11 @@ export function safeRedirect(value: unknown): string {
   return value
 }
 
+/**
+ * Screens a person passes on the way in, never a place to come back to: a
+ * return to the invitation or recovery page would lose its one-time link or
+ * loop (023).
+ */
 function isAuthScreen(path: string): boolean {
-  return isLoginPath(path)
+  return isLoginPath(path) || isInvitePath(path) || isRecoveryPath(path)
 }

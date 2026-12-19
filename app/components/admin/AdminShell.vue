@@ -13,11 +13,17 @@ defineProps<{
 
 const { t } = useAdminI18n()
 const route = useRoute()
-const { logout } = useCmsAuth()
+const { logout, user } = useCmsAuth()
 const { settings } = useSiteSettings()
 const logoutError = ref('')
-// Other tabs of the admin leave too when the session ends here (and this one when it ends there).
-const { leave: leaveAdmin } = useAdminSessionEnd()
+// What this tab does when the session ends or changes, here or in another tab
+// (023): leave with a reason, or keep an open editor's work and ask to sign in again.
+const sessionEnd = useAdminSessionEnd()
+const { prompt: reloginPrompt, busy: reloginBusy, failure: reloginFailure, failureText: reloginFailureText } = sessionEnd
+
+// The account in the sidebar's foot (023): the name, or the email without one.
+const accountName = computed(() => user.value?.displayName || user.value?.email || '')
+const accountRole = computed(() => user.value ? t(`cms.roles.${user.value.role}`) : '')
 
 const siteName = computed(() => settings.value?.siteName || t('cms.common.caption'))
 const { can } = usePermissions()
@@ -119,17 +125,19 @@ function isCurrent(path: string) {
 
 async function onLogout() {
   logoutError.value = ''
+  sessionEnd.signingOutHere(true)
 
   try {
     await logout()
   } catch {
     // The session is still there, so /admin/login would send the user back.
+    sessionEnd.signingOutHere(false)
     logoutError.value = t('cms.shell.logoutFailed')
     return
   }
 
   // A full load, not a client navigation (see useAdminSessionEnd).
-  leaveAdmin()
+  sessionEnd.leave()
 }
 </script>
 
@@ -278,6 +286,29 @@ async function onLogout() {
           />
           <span>{{ t('cms.shell.nav.settings') }}</span>
         </NuxtLink>
+        <NuxtLink
+          v-if="user"
+          to="/admin/account"
+          class="shell__item shell__account"
+          :class="{ 'shell__item--current': isCurrent('/admin/account') }"
+          :aria-current="isCurrent('/admin/account') ? 'page' : undefined"
+          :title="`${accountName} · ${accountRole}`"
+        >
+          <Icon
+            name="lucide:circle-user"
+            aria-hidden="true"
+          />
+          <span class="shell__account-text">
+            <span class="shell__account-name">{{ accountName }}</span>
+            <span class="shell__account-role">{{ accountRole }}</span>
+          </span>
+          <span class="shell__visually-hidden">{{ t('cms.account.title') }}</span>
+          <Icon
+            class="shell__account-chevron"
+            name="lucide:chevron-right"
+            aria-hidden="true"
+          />
+        </NuxtLink>
       </div>
     </aside>
 
@@ -340,6 +371,17 @@ async function onLogout() {
       </div>
     </div>
     <AdminToasts />
+    <AdminReloginDialog
+      v-if="sessionEnd.showsPrompt.value && reloginPrompt"
+      :email="reloginPrompt.email"
+      :other-account="reloginPrompt.otherAccount"
+      :editor-work="reloginPrompt.editorWork"
+      :busy="reloginBusy"
+      :error="reloginFailureText"
+      :error-on-password="reloginFailure?.password ?? false"
+      @sign-in="sessionEnd.signIn"
+      @leave="sessionEnd.leaveWithoutSaving"
+    />
   </AdminRoot>
 </template>
 
@@ -480,6 +522,43 @@ async function onLogout() {
 .shell__foot {
   padding: var(--cms-space-1) 0;
   border-top: var(--cms-border-width) solid var(--cms-neutral-800);
+}
+
+.shell__account {
+  height: auto;
+  min-height: var(--cms-control-md);
+  padding-block: var(--cms-space-2);
+}
+
+.shell__account-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.shell__account-name,
+.shell__account-role {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell__account-name {
+  color: var(--cms-neutral-0);
+}
+
+.shell__account-role {
+  /* neutral-400 on neutral-900 keeps small text above 4.5:1. */
+  color: var(--cms-neutral-400);
+  font-size: var(--cms-type-caption-size);
+  line-height: var(--cms-type-caption-line);
+}
+
+.shell__item :deep(.shell__account-chevron) {
+  width: var(--cms-space-4);
+  height: var(--cms-space-4);
+  color: var(--cms-neutral-500);
 }
 
 .shell__main {

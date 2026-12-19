@@ -13,6 +13,7 @@ import { useAdminI18n } from '../../../admin/useAdminI18n'
 import { pageTypes as declaredPageTypes } from '../../../admin/useAdminPages'
 import { isAdminPath } from '../../../auth/paths'
 import { useAdminAccessWatch } from '../../../admin/useAdminUsers'
+import { useAdminSessionEnd } from '../../../admin/useAdminSessionEnd'
 
 /**
  * Edit Mode (MASTER_PLAN C-22, C-59): `/admin/edit/about` renders the Client
@@ -205,6 +206,12 @@ watch([missing, scan], ([gone, current]) => {
   }
 })
 
+// The session of this tab ending or changing (023): Edit Mode keeps unsaved
+// work and asks to sign in again in place. Not in a discovery frame: it only
+// reads, and the admin that opened it reacts itself.
+const sessionEnd = scan.value ? null : useAdminSessionEnd()
+const reloginPrompt = sessionEnd?.prompt
+
 /** One session per document: the entry id, else the page path. */
 const sessionKey = computed(() => (opened.value ? `entry:${opened.value.id}` : targetPath.value))
 
@@ -251,6 +258,18 @@ useHead({ title: computed(() => t('cms.editor.documentTitle', { page: title.valu
         <EditedRoute :route="target" />
       </NuxtLayout>
     </Suspense>
+    <!-- Teleported to <body>; here only to keep one root. Pauses only ever hold an editor's work. -->
+    <AdminReloginDialog
+      v-if="sessionEnd && sessionEnd.showsPrompt.value && reloginPrompt"
+      :email="reloginPrompt.email"
+      :other-account="reloginPrompt.otherAccount"
+      :editor-work="reloginPrompt.editorWork"
+      :busy="sessionEnd.busy.value"
+      :error="sessionEnd.failureText.value"
+      :error-on-password="sessionEnd.failure.value?.password ?? false"
+      @sign-in="sessionEnd.signIn"
+      @leave="sessionEnd.leaveWithoutSaving"
+    />
   </EditorRoot>
 </template>
 

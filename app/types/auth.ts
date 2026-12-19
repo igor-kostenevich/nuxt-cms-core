@@ -38,6 +38,8 @@ export interface CmsMembership {
   userId: string
   role: CmsRole
   status: CmsUserStatus
+  /** The name the person gave (015) or set on «My account» (023); null for older members. */
+  displayName: string | null
 }
 
 /** Active CMS user shown to the UI. Disabled and missing rows never become one. */
@@ -46,8 +48,14 @@ export interface CmsUser {
   email: string
   role: CmsRole
   status: 'active'
+  /** Shown to other CMS users; null until the person gives one (023). The UI falls back to the email. */
+  displayName: string | null
 }
 
+/**
+ * `rate_limited`: too many attempts (the auth server's limit). `email_not_confirmed`:
+ * the site asks to confirm the email first (only with `auth.siteAccounts`, 023).
+ */
 export type CmsLoginResult =
   | { ok: true }
-  | { ok: false, reason: 'invalid_credentials' | 'no_cms_access' }
+  | { ok: false, reason: 'invalid_credentials' | 'no_cms_access' | 'rate_limited' | 'email_not_confirmed' }

@@ -47,7 +47,7 @@
 | 013 | Analytics (GA4, C-113…C-118) | 3 | `done` (2026-12-18; рев'ю — OK з зауваженнями, виправлено; інтеграційна перевірка на тестовій GA4 Property пройдена) | [013](./013-analytics.md) |
 | 014 | Pages / Content: самостійні записи | 4 | `done` | [014](./014-content.md) |
 | 015 | Users & Access Management | 4 | `done` (2026-12-16; recheck — READY WITH ACCEPTED LIMITATIONS) | [015](./015-users.md) |
-| 023 | Account & Authentication UX | 4 | `todo` — наступний для планування | — |
+| 023 | Account & Authentication UX | 4 | `done` (2026-12-19; фінальний recheck — READY WITH ACCEPTED LIMITATIONS) | [023](./023-account.md) |
 | 024 | Admin Navigation & Site Settings | 4 | `todo` | — |
 | 025 | Maintenance & Site Availability | 4 | `todo` | — |
 | 021 | SEO та індексація | 4 | `todo` | — |

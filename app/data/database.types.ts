@@ -868,6 +868,7 @@ export type Database = {
         Args: { bootstrap_locale: string }
         Returns: string
       }
+      cms_display_name_ok: { Args: { value: string }; Returns: boolean }
       cms_document_event: {
         Args: { document_id: string }
         Returns: {
@@ -1543,6 +1544,7 @@ export type Database = {
         }[]
       }
       cms_my_access_new_code: { Args: never; Returns: string }
+      cms_my_name_set: { Args: { new_name: string }; Returns: string }
       cms_page_check_draft_shape: {
         Args: { next_content: Json; target_locale: string }
         Returns: undefined
@@ -1649,6 +1651,7 @@ export type Database = {
         Returns: string
       }
       cms_primitive_text_keys: { Args: { node: Json }; Returns: string[] }
+      cms_recovery_session: { Args: never; Returns: boolean }
       cms_require_permission: {
         Args: { requested: string }
         Returns: undefined

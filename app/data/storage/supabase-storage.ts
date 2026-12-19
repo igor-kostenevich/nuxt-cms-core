@@ -1,6 +1,6 @@
 import type { H3Event } from 'h3'
 import { CmsDataError, type CmsDataErrorCode } from '../errors'
-import { getSupabaseClient } from '../supabase'
+import { getSupabaseClient, isStorageJwtRefusal } from '../supabase'
 import type { CmsStorageAdapter } from './storage-adapter'
 
 /** Bucket created by the cms_media migration. */
@@ -33,8 +33,10 @@ function toStorageError(error: unknown, context: string): CmsDataError {
   const fields = typeof error === 'object' && error !== null
     ? error as { status?: unknown, statusCode?: unknown }
     : {}
-  const code = codeOf(fields.statusCode) ?? codeOf(fields.status) ?? 'unknown'
   const message = error instanceof Error ? error.message : String(error)
+  const code = isStorageJwtRefusal(message)
+    ? 'auth_rejected'
+    : codeOf(fields.statusCode) ?? codeOf(fields.status) ?? 'unknown'
 
   return new CmsDataError(code, `${context}: ${message}`, { cause: error })
 }

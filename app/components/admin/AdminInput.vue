@@ -45,7 +45,7 @@ const describedBy = computed(() => [props.error ? errorId : null, props.hint ? h
     </label>
     <div
       class="admin-input__field"
-      :class="{ 'admin-input__field--icon': slots.leading }"
+      :class="{ 'admin-input__field--icon': slots.leading, 'admin-input__field--trailing': slots.trailing }"
     >
       <span
         v-if="slots.leading"
@@ -72,6 +72,13 @@ const describedBy = computed(() => [props.error ? errorId : null, props.hint ? h
         :aria-describedby="describedBy"
         @input="model = ($event.target as HTMLInputElement).value"
       />
+      <!-- An action inside the field, e.g. «Show» of a password (023). -->
+      <span
+        v-if="slots.trailing"
+        class="admin-input__trailing"
+      >
+        <slot name="trailing" />
+      </span>
     </div>
     <p
       v-if="error"
@@ -150,6 +157,18 @@ const describedBy = computed(() => [props.error ? errorId : null, props.hint ? h
 
 .admin-input__field--icon .admin-input__control {
   padding-left: calc(var(--cms-space-3) + var(--cms-icon-size) + var(--cms-space-2));
+}
+
+.admin-input__trailing {
+  position: absolute;
+  top: 50%;
+  right: var(--cms-space-1);
+  display: inline-flex;
+  transform: translateY(-50%);
+}
+
+.admin-input__field--trailing .admin-input__control {
+  padding-right: calc(var(--cms-control-sm) + var(--cms-space-2));
 }
 
 .admin-input__control::placeholder {

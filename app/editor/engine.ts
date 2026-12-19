@@ -323,6 +323,14 @@ export function createEditorEngine(options: EditorEngineOptions) {
   let lockToken: string | null = null
   let disposed = false
   let saving: Promise<boolean> = Promise.resolve(true)
+  /**
+   * The session of this tab ended or changed (023): nothing goes to the
+   * server until the person signs in again as the same account. Local
+   * changes stay. Responses of requests sent before the pause still apply
+   * (the old user's own operations); the host also refuses every repository
+   * call while paused, so a later step of an operation does not go out.
+   */
+  const suspended = ref(false)
 
   const undoStack = shallowReactive<UndoStep[]>([])
   const redoStack = shallowReactive<UndoStep[]>([])
@@ -443,6 +451,10 @@ export function createEditorEngine(options: EditorEngineOptions) {
    * changes stay; only the state they are compared to is refreshed.
    */
   async function reload() {
+    if (suspended.value) {
+      return
+    }
+
     await saving
     await loadContent({ keepLocal: dirty.value })
   }
@@ -559,7 +571,7 @@ export function createEditorEngine(options: EditorEngineOptions) {
   }
 
   async function heartbeat() {
-    if (lock.value !== 'held' || !lockToken) {
+    if (suspended.value || lock.value !== 'held' || !lockToken) {
       return
     }
 
@@ -578,6 +590,10 @@ export function createEditorEngine(options: EditorEngineOptions) {
    * they are compared to is refreshed. A Save after this uses the new token.
    */
   async function takeOver() {
+    if (suspended.value) {
+      return
+    }
+
     await saving
     await acquire()
 
@@ -588,7 +604,7 @@ export function createEditorEngine(options: EditorEngineOptions) {
 
   /** Re-reads who holds the lock while the page is read-only (the holder may go stale). */
   async function refreshLockStatus() {
-    if (lock.value === 'locked' || lock.value === 'lost') {
+    if (!suspended.value && (lock.value === 'locked' || lock.value === 'lost')) {
       lockHolder.value = await repository.getLockStatus(requireEntity()).catch(() => lockHolder.value)
     }
   }
@@ -652,7 +668,7 @@ export function createEditorEngine(options: EditorEngineOptions) {
   }
 
   async function saveNow(): Promise<boolean> {
-    if (readOnly.value || !lockToken) {
+    if (suspended.value || readOnly.value || !lockToken) {
       return false
     }
 
@@ -693,7 +709,7 @@ export function createEditorEngine(options: EditorEngineOptions) {
    * error is in `publishError` or `saveError`).
    */
   async function previewPublish(): Promise<CmsItemPreview | null> {
-    if (readOnly.value || !lockToken) {
+    if (suspended.value || readOnly.value || !lockToken) {
       return null
     }
 
@@ -721,7 +737,7 @@ export function createEditorEngine(options: EditorEngineOptions) {
    * gaps in `publishGaps`).
    */
   async function publish(preview: CmsItemPreview): Promise<boolean> {
-    if (readOnly.value || !lockToken || issues.value.length > 0) {
+    if (suspended.value || readOnly.value || !lockToken || issues.value.length > 0) {
       return false
     }
 
@@ -801,7 +817,7 @@ export function createEditorEngine(options: EditorEngineOptions) {
 
   /** Takes the document off the site; it becomes a draft to the editor, which Publish puts back. */
   async function takeOff(): Promise<boolean> {
-    if (!canTakeOff.value || !lockToken || !repository.takeOff) {
+    if (suspended.value || !canTakeOff.value || !lockToken || !repository.takeOff) {
       return false
     }
 
@@ -823,7 +839,7 @@ export function createEditorEngine(options: EditorEngineOptions) {
 
   /** Deletes the document for good. The lock goes with it; nothing is left to save or release. */
   async function remove(): Promise<boolean> {
-    if (!removable.value || !lockToken || !repository.remove) {
+    if (suspended.value || !removable.value || !lockToken || !repository.remove) {
       return false
     }
 
@@ -874,7 +890,7 @@ export function createEditorEngine(options: EditorEngineOptions) {
   async function restore(revisionId: string, confirmed: { marker: string, replaceDrafts: boolean }): Promise<boolean> {
     await saving
 
-    if (readOnly.value || !lockToken) {
+    if (suspended.value || readOnly.value || !lockToken) {
       return false
     }
 
@@ -1440,9 +1456,18 @@ export function createEditorEngine(options: EditorEngineOptions) {
     return entity.value.key
   }
 
+  function suspend() {
+    suspended.value = true
+  }
+
+  function resume() {
+    suspended.value = false
+  }
+
   return {
     // state
     entity,
+    suspended,
     locale,
     defaultLocale,
     defaultLocaleLabel,
@@ -1491,6 +1516,8 @@ export function createEditorEngine(options: EditorEngineOptions) {
     dispose,
     prepareUnloadRelease,
     releaseOnUnload,
+    suspend,
+    resume,
     // persistence
     save,
     previewPublish,

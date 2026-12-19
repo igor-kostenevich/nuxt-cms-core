@@ -13,26 +13,43 @@
       "logout": "Log out",
       "close": "Close",
       "cancel": "Cancel",
-      "apply": "Apply"
+      "apply": "Apply",
+      "showPassword": "Show password",
+      "hidePassword": "Hide password",
+      "roleInfo": "What this role can do"
     },
     "roles": {
       "owner": "Owner",
       "admin": "Admin",
-      "editor": "Editor"
+      "editor": "Editor",
+      "about": {
+        "owner": "Full access, including users and site languages.",
+        "admin": "Edits and publishes content, manages media, settings and submissions, views analytics and activity.",
+        "editor": "Edits texts, pages and media but can't publish."
+      }
     },
     "login": {
-      "title": "CMS login",
+      "title": "Sign in to CMS",
       "email": "Email",
       "password": "Password",
-      "passwordPlaceholder": "Enter your password",
-      "submit": "Log in",
-      "invalid": "Invalid email or password."
+      "submit": "Sign in",
+      "invalid": "Incorrect email or password.",
+      "rateLimited": "Too many attempts. Try again later.",
+      "unavailable": "Couldn't connect. Try again.",
+      "emailNotConfirmed": "Confirm your email with the link the site sent you.",
+      "forgot": "Forgot password?",
+      "forgotHelp": "Forgot your password? Contact the site owner or developer.",
+      "reason": {
+        "signed_out": "You've signed out.",
+        "session_ended": "Your session has ended. Sign in again.",
+        "password_reset": "Password changed. Sign in with your new password."
+      }
     },
     "home": {
       "signedIn": "Signed in as {email} ({role})"
     },
     "shell": {
-      "navLabel": "Admin",
+      "navLabel": "CMS navigation",
       "viewSite": "View site",
       "groups": {
         "content": "Content",
@@ -156,8 +173,12 @@
       "required": "Fill in this field.",
       "email": "Enter an email address.",
       "phone": "Enter a phone number.",
-      "password": "Password must be at least {min} characters.",
-      "confirmed": "Passwords do not match."
+      "password": "At least {min} characters.",
+      "confirmed": "Passwords don't match.",
+      "passwordHint": "At least {min} characters.",
+      "nameRequired": "Enter a name.",
+      "nameTooLong": "At most {max} characters.",
+      "nameInvalid": "The name contains characters that aren't allowed."
     },
     "errors": {
       "notFound": "The requested record was not found.",
@@ -178,7 +199,8 @@
       "self": "Your own role and access cannot be changed here.",
       "alreadyMember": "This person already has access or is waiting for it — see the list.",
       "rateLimited": "Too many invitations in an hour. Try again a little later.",
-      "wrongState": "Something changed while you were looking. Refresh the page and try again."
+      "wrongState": "Something changed while you were looking. Refresh the page and try again.",
+      "authRejected": "The action was not done. Please try again."
     },
     "editor": {
       "toolbar": {
@@ -605,7 +627,7 @@
       },
       "inItem": "{name} · item {number}",
       "unsaved": "Some texts were not saved. Fix the marked fields and try again.",
-      "notSaved": "Not saved: leave the field again to retry",
+      "notSaved": "Not saved",
       "schemaUnavailable": "Site texts and collections are unavailable: the server cannot update the site schema (the secret key is not set). Pages can still be edited.",
       "schemaStale": "The site was updated to a newer version. Reload the page to edit site texts and update the fields of pages.",
       "kindPage": "Page",
@@ -679,7 +701,7 @@
       "progressLine": "{translated} of {total} translated",
       "countLine": "Texts: {count}",
       "untranslatedOnly": "Untranslated only",
-      "editMode": "Edit Mode",
+      "editMode": "Edit on site",
       "autosaveHint": "Changes are saved as drafts automatically. They go live once saved to the site.",
       "openBy": "Open in the editor by {name}: read only here until it is closed.",
       "openInEditorNow": "Open in the editor: read only here until it is closed.",
@@ -1410,8 +1432,8 @@
       },
       "roleHint": {
         "owner": "all rights, including the team and the site languages",
-        "admin": "edits and publishes, manages settings, submissions and analytics",
-        "editor": "edits texts and pages but does not publish"
+        "admin": "edits and publishes, manages media, settings and submissions, views analytics",
+        "editor": "edits texts, pages and media but can't publish"
       },
       "menu": {
         "label": "Actions for {name}",
@@ -1424,20 +1446,22 @@
       },
       "invite": {
         "open": "Invite",
-        "title": "Invite to the admin",
-        "email": "Person's email",
+        "title": "Invite to CMS",
+        "email": "Email",
         "role": "Role",
-        "how": "You will get a link and send it to the person yourself — in a messenger or by email. When they accept, you open access with the code on their screen.",
+        "how": "You'll get a link to send to the person yourself. Once they accept, confirm their access with the code on their screen.",
         "create": "Create link",
-        "createdTitle": "Invitation for {email}",
-        "renewedTitle": "New link for {email}",
-        "oldLinkGone": "The previous link no longer works — send this one.",
-        "link": "Invitation link",
+        "createdTitle": "Invitation link",
+        "renewedTitle": "New invitation link",
+        "oldLinkGone": "The previous link no longer works. Send this one.",
+        "link": "Link",
         "copy": "Copy",
         "copied": "Copied",
-        "copyFailed": "Could not copy. Select the link and copy it by hand.",
-        "next": "The link is valid until {date} and works once. Send it to the person. When they accept, the list shows a “Give access” button. The link is shown only now: if you lose it, create a new one from the row menu.",
-        "done": "Done"
+        "copyFailed": "Couldn't copy. Select the link and copy it manually.",
+        "next": "Valid until {date}. Single use.",
+        "done": "Done",
+        "for": "For {email}",
+        "nextSteps": "Send the link to the person. Once they accept, give access in Users. The link is shown only now — create a new one if needed."
       },
       "approve": {
         "open": "Give access",
@@ -1462,17 +1486,17 @@
         },
         "reject": {
           "title": "Refuse the request?",
-          "body": "{name} will not get access to the admin. Their account is not deleted.",
+          "body": "{name} won't get access to CMS. Their account isn't deleted.",
           "action": "Refuse"
         },
         "disable": {
           "title": "Suspend access?",
-          "body": "{name} loses access to the admin at once. Everything done stays. You can restore access at any time.",
+          "body": "{name} loses access to CMS immediately. Their changes stay. You can restore access at any time.",
           "action": "Suspend"
         },
         "remove": {
           "title": "Remove access?",
-          "body": "{name} leaves the list and loses access to the admin. The account and the changes stay. To give access back, invite them again.",
+          "body": "{name} is removed from the list and loses access to CMS. The account and their changes stay. To give access back, send a new invitation.",
           "action": "Remove access"
         },
         "owner": {
@@ -1494,58 +1518,54 @@
       "back": "Back"
     },
     "access": {
-      "toSite": "To the site",
+      "toSite": "Go to site",
       "pending": {
-        "title": "Access is almost ready",
-        "body": "Tell the site owner this code — in a messenger or by phone. When they enter it, the admin opens.",
+        "title": "Access awaiting approval",
+        "body": "Give this code to the site owner so they can approve your access.",
         "codeLabel": "Your code: {code}",
-        "hint": "This page updates by itself as soon as access is open.",
-        "notYet": "Access is not open yet. Make sure the owner entered the code.",
+        "hint": "This page updates automatically once access is granted.",
+        "notYet": "Access isn't granted yet. Make sure the owner entered the code.",
         "check": "Check access",
         "newCode": "Get a new code"
       },
       "disabled": {
         "title": "Access suspended",
-        "body": "The site owner suspended your access to the admin. Contact them to restore it."
+        "body": "Contact the site owner to restore access."
       },
       "none": {
-        "title": "No access to the admin",
-        "body": "This account has no access to the site admin. If you were to be invited, ask the site owner to send you the link."
+        "title": "No access to CMS",
+        "body": "This account has no access to CMS. If you were invited, ask the site owner to send the link."
       }
     },
     "invite": {
-      "title": "Invitation to the admin",
+      "title": "Invitation to CMS",
       "loading": "Checking the invitation…",
-      "role": "You are invited as “{role}”: {hint}.",
+      "role": "Role: {role}",
       "email": "Email",
-      "newPassword": "Choose a password",
-      "passwordHint": "At least {min} characters.",
-      "ownPassword": "Your password",
-      "ownPasswordHint": "You already have an account with this email — sign in with your password.",
-      "name": "Your name",
-      "nameHint": "This is how the team sees you.",
+      "newPassword": "Password",
+      "ownPassword": "Password",
+      "ownPasswordHint": "You already have an account with this email. Sign in with your password.",
+      "name": "Name",
       "accept": "Accept invitation",
-      "next": "The link is valid until {date}. After you accept, the site owner opens your access.",
-      "nameRequired": "Enter your name.",
-      "passwordShort": "The password must be at least {min} characters.",
+      "next": "Valid until {date}. The site owner grants access after you accept.",
       "passwordRequired": "Enter your account's password.",
-      "signInFailed": "Could not sign in. Check the password; if you have not confirmed your email on the site, confirm it first.",
+      "signInFailed": "Couldn't sign in. Check your password. If you haven't confirmed your email on the site, confirm it first.",
       "accountAppeared": "An account with this email already exists. Sign in with its password.",
       "invalid": {
-        "title": "The link no longer works",
-        "body": "This link was used, replaced by a new one, or cancelled. If you already accepted the invitation, sign in to the admin with the password you chose. If not, ask the site owner to send a new link."
+        "title": "This link is no longer valid",
+        "body": "The link was used, replaced or cancelled. If you've already accepted the invitation, sign in to CMS. If not, ask the site owner to send a new link."
       },
       "expired": {
         "title": "The invitation has expired",
-        "body": "The link no longer works. Ask the site owner to send a new one."
+        "body": "Ask the site owner to send a new link."
       },
       "unavailable": {
         "title": "Could not open the invitation",
-        "body": "The connection seems to have dropped. Try again; if it does not help, open the link later or contact the site owner."
+        "body": "Couldn't connect. Try again or open the link later."
       },
       "other_account": {
-        "title": "You are signed in with another account",
-        "body": "The invitation is for {email}, and you are signed in as {account}. Sign out to accept it.",
+        "title": "You're signed in with another account",
+        "body": "The invitation is for {email}, but you're signed in as {account}. Sign out to accept it.",
         "switch": "Sign out and continue"
       },
       "site_accounts": {
@@ -1556,11 +1576,114 @@
       "signIn": "Sign in",
       "no_token": {
         "title": "Open the link again",
-        "body": "This address has no invitation in it. Open the link from the message again — in full, as it was sent to you. If you already accepted the invitation, sign in to the admin."
+        "body": "This address has no invitation in it. Open the full link from the message again. If you've already accepted the invitation, sign in to CMS."
       },
       "uncertain": {
         "title": "Could not confirm the result",
-        "body": "Your account was created, but no answer came back. Press “Try again” and we will finish accepting. Or sign in with the password you just chose."
+        "body": "Your account was created, but no response came back. Press “Try again” to finish accepting, or sign in with the password you just set."
+      },
+      "repeatPassword": "Repeat the password"
+    },
+    "relogin": {
+      "title": "Sign in again",
+      "ended": "Your session has ended. Your unsaved changes are still in this tab.",
+      "otherAccount": "Another account is active in this browser. Sign in again to continue editing.",
+      "account": "Email",
+      "submit": "Sign in and continue",
+      "leave": "Leave without saving",
+      "leaveWarning": "Your unsaved changes will be lost.",
+      "back": "Back",
+      "endedPage": "Your session has ended. Sign in again to continue.",
+      "leaveTitle": "Leave without saving?",
+      "continueOther": "Continue without saving",
+      "continueOtherTitle": "Continue without saving?",
+      "continueOtherWarning": "Your unsaved changes will be lost. The page will open for the active account.",
+      "invalid": "Incorrect password.",
+      "retry": "Couldn't sign in. Try again."
+    },
+    "account": {
+      "title": "My account",
+      "profile": "Profile",
+      "name": "Name",
+      "nameSaved": "Name saved.",
+      "email": "Email",
+      "role": "Role",
+      "saveName": "Save",
+      "security": "Security",
+      "currentRequired": "Enter your current password.",
+      "failure": {
+        "account_changed": "Another account is active in this browser. Reload the page.",
+        "wrong_state": "Your access changed. Reload the page.",
+        "failure": "Couldn't save. Try again."
+      },
+      "password": {
+        "label": "Password",
+        "change": "Change password",
+        "current": "Current password",
+        "new": "New password",
+        "repeat": "Repeat the new password",
+        "siteNote": "This password is also used to sign in to the site.",
+        "submit": "Change password",
+        "changed": "Password changed. Sign in again on your other devices.",
+        "failure": {
+          "wrong_current": "Incorrect current password.",
+          "same_password": "Your new password must be different from the current one.",
+          "weak_password": "This password doesn't meet the site's requirements. Choose a longer or stronger one.",
+          "reauthentication_needed": "To change the password, sign out and sign in again.",
+          "rate_limited": "Too many attempts. Try again later.",
+          "account_changed": "Another account is active in this browser. Reload the page.",
+          "failure": "Couldn't change the password. Try again."
+        }
+      }
+    },
+    "recovery": {
+      "title": "Reset password",
+      "loading": "Checking the link…",
+      "backToLogin": "Back to sign in",
+      "off": {
+        "title": "Password reset is unavailable",
+        "body": "Contact the site owner or developer."
+      },
+      "request": {
+        "body": "Enter your email to get a password reset link.",
+        "submit": "Send link",
+        "again": "Send a new link"
+      },
+      "sent": {
+        "title": "Check your email",
+        "body": "If an account is registered to this email, you'll receive a message with a link.",
+        "resend": "Resend",
+        "resendIn": "Resend ({seconds} s)",
+        "sameBrowser": "Open the link in this same browser.",
+        "spam": "No email? Check your spam folder."
+      },
+      "requestFailed": {
+        "rate_limited": "Too many requests. Wait a minute and try again.",
+        "send_failed": "Could not send the email. Try again later.",
+        "failure": "Couldn't connect. Try again."
+      },
+      "failed": {
+        "expired": {
+          "title": "This link is no longer valid",
+          "body": "The link has expired or has already been used."
+        },
+        "invalid": {
+          "title": "This link is no longer valid",
+          "body": "We couldn't verify this link. Request a new one."
+        },
+        "other_browser": {
+          "title": "Couldn't open the link",
+          "body": "We couldn't verify the request in this browser. Request a new link and open it here."
+        },
+        "changed": {
+          "title": "Couldn't save the password",
+          "body": "The link no longer works in this browser. Request a new link."
+        }
+      },
+      "form": {
+        "title": "Set a new password",
+        "body": "Account: {email}",
+        "submit": "Save password"
       }
     }
   }

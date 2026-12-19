@@ -3,16 +3,21 @@ import { useAdminI18n } from '../../admin/useAdminI18n'
 
 /**
  * The frame of the screens a person sees before the admin itself: login,
- * accepting an invitation, waiting for access (015). One card under the CMS
- * mark; the page puts its title and content into it.
+ * accepting an invitation, waiting for access (015), password recovery (023).
+ * One card under the CMS mark; the page puts its title and content into it.
+ * The line under the mark is the site's name (public settings), so the person
+ * knows which site this is; the CMS caption while it is not there.
  */
 defineProps<{
   title: string
-  /** A line under the mark, e.g. the site name; defaults to the CMS caption. */
+  /** Overrides the site name under the mark. */
   caption?: string
 }>()
 
 const { t } = useAdminI18n()
+// Public data: the same anonymous read the site uses. A failed read never
+// blocks the screen.
+const { settings } = useSiteSettings()
 </script>
 
 <template>
@@ -26,7 +31,7 @@ const { t } = useAdminI18n()
           {{ t('cms.common.mark') }}
         </div>
         <p class="auth__caption">
-          {{ caption || t('cms.common.caption') }}
+          {{ caption || settings?.siteName || t('cms.common.caption') }}
         </p>
       </div>
 

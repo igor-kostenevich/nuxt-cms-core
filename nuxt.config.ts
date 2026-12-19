@@ -17,6 +17,16 @@ export default defineNuxtConfig({
     },
     clientBundle: {
       scan: false,
+      // Icons that first appear after the page loaded (an error alert, «Show
+      // password»): bundled, so they do not show empty while fetched (023).
+      icons: [
+        'lucide:eye',
+        'lucide:eye-off',
+        'lucide:info',
+        'lucide:circle-alert',
+        'lucide:circle-check',
+        'lucide:triangle-alert',
+      ],
     },
   },
   // Auth responses set session cookies, so they must not be cached and replayed
@@ -28,6 +38,8 @@ export default defineNuxtConfig({
     // to the editor's session, and a server render would load content twice.
     // 015: the invitation token is in the fragment; no referrer leaves the page either.
     '/admin/invite': { headers: { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } },
+    // 023: the recovery link brings a one-time code in the query; it never leaves in a Referer.
+    '/admin/recovery': { headers: { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } },
     '/admin/edit': { ssr: false, headers: { 'cache-control': 'no-store' } },
     '/admin/edit/**': { ssr: false, headers: { 'cache-control': 'no-store' } },
   },

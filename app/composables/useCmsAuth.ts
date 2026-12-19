@@ -1,5 +1,5 @@
 import type { H3Event } from 'h3'
-import { loginAccess, sessionFromAccess, type CmsAuthSnapshot } from '../auth/access'
+import { CMS_SESSION_KEY, loginAccess, sessionFromAccess, type CmsAuthSnapshot } from '../auth/access'
 import {
   getAuthUser,
   getSupabaseAuthClient,
@@ -22,7 +22,14 @@ export function useCmsAuth() {
   getSupabaseAuthClient(request)
 
   const repository = createCmsUsersRepository(request)
-  const session = useAsyncData('cms:auth-session', () => loadSession(repository, request))
+  const nuxtApp = useNuxtApp()
+  const session = useAsyncData(CMS_SESSION_KEY, () => loadSession(repository, request), {
+    // A refresh that fails (offline, a 5xx) keeps the snapshot read last
+    // instead of emptying it, and sets `error`: one network blip must not make
+    // the signed-in account vanish from an open admin tab (023, C-5). It is
+    // only what the page shows — the server checks access on every request.
+    default: () => nuxtApp.payload.data[CMS_SESSION_KEY] as CmsAuthSnapshot | undefined,
+  })
 
   const user = computed(() => session.data.value?.user ?? null)
   const authenticated = computed(() => session.data.value?.authenticated ?? false)

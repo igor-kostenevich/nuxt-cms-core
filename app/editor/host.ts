@@ -4,10 +4,12 @@ import { cmsConfig } from '#cms/config'
 import type { CmsEditorContext, CmsEditorEntryBinding, CmsEditorPageBinding } from './context'
 import { CMS_EDITOR_UI } from './context'
 import { createEditorEngine, type EditorRepository } from './engine'
+import { pausable } from './pausable'
 import { createEditorView } from './view'
 import { createEditorUi, EDITOR_UI } from './ui'
 import { createEditorSession, EDITOR_SESSION } from './session'
 import { displayName } from '../admin/languages'
+import { leaveConfirmed, registerEditorGuard } from '../admin/session-end'
 import { useAdminI18n } from '../admin/useAdminI18n'
 import { useEditorLanguages } from './languages'
 import type { CmsItemGaps } from '../data/repositories/items.repository'
@@ -71,8 +73,11 @@ export interface EditorHostCore {
  * release on tab close, release on unmount). Must run in a component setup.
  */
 export function useEditorHost(options: EditorHostOptions): EditorHostCore {
+  // Read at call time, after the engine exists (the engine calls its
+  // repository only once it loads).
+  const paused = (): boolean => engine.suspended.value
   const engine = createEditorEngine({
-    repository: options.repository,
+    repository: pausable(options.repository, paused),
     locale: options.locale,
     historyLimit: cmsConfig.editor.historyLimit,
   })
@@ -123,11 +128,52 @@ export function useEditorHost(options: EditorHostOptions): EditorHostCore {
   // Reads the runtime config now, in setup, for the release on tab close.
   void engine.prepareUnloadRelease().catch(() => undefined)
 
-  useIntervalFn(() => {
+  const heartbeat = useIntervalFn(() => {
     void engine.heartbeat()
     void engine.refreshLockStatus()
     void engine.prepareUnloadRelease().catch(() => undefined)
   }, HEARTBEAT_MS)
+
+  // ── Session end (023) ──────────────────────────────────────────────────
+
+  // The session coordinator pauses this editor when the session of the tab
+  // ends or changes with unsaved work, and resumes it after the same account
+  // signs in again: the heartbeat then renews the lock or shows it lost, with
+  // the local changes kept.
+  //
+  // Error toasts go on both edges. On pause, a «not saved — retry» would
+  // contradict the sign-in dialog (U-2). On resume, the errors shown are
+  // those of steps refused during the pause (a publish whose save was already
+  // on its way, C-8): stale once the person may act again. Errors of what
+  // runs after the resume are shown as usual.
+  function dropErrorToasts() {
+    for (const toast of [...ui.toasts]) {
+      if (toast.tone === 'error') {
+        ui.dismiss(toast.id)
+      }
+    }
+  }
+
+  const unregister = import.meta.client
+    ? registerEditorGuard({
+        hasUnsavedWork: () => engine.dirty.value,
+        suspend() {
+          engine.suspend()
+          heartbeat.pause()
+          dropErrorToasts()
+        },
+        resume() {
+          dropErrorToasts()
+          engine.resume()
+          heartbeat.resume()
+          void engine.heartbeat()
+          void engine.refreshLockStatus()
+        },
+        discard() {
+          engine.discard()
+        },
+      })
+    : () => undefined
 
   useEventListener(window, 'pagehide', () => {
     engine.releaseOnUnload()
@@ -141,13 +187,15 @@ export function useEditorHost(options: EditorHostOptions): EditorHostCore {
   })
 
   useEventListener(window, 'beforeunload', (event: BeforeUnloadEvent) => {
-    // A lost lock included: the changes are still only in this tab.
-    if (engine.dirty.value) {
+    // A lost lock included: the changes are still only in this tab. Not
+    // after «Leave without saving» in the sign-in dialog (023).
+    if (engine.dirty.value && !leaveConfirmed()) {
       event.preventDefault()
     }
   })
 
   onBeforeUnmount(() => {
+    unregister()
     ui.dispose()
     void engine.dispose()
   })

@@ -302,7 +302,8 @@ function ownsKeyboard(target: EventTarget | null) {
 }
 
 useEventListener(window, 'keydown', (event: KeyboardEvent) => {
-  const shortcut = editorShortcut(event)
+  // Paused until the person signs in again (023): the keys do nothing.
+  const shortcut = engine.suspended.value ? null : editorShortcut(event)
 
   if (shortcut === 'save') {
     event.preventDefault()

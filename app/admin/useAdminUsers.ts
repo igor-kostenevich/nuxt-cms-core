@@ -1,6 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, type Ref } from 'vue'
 import { useAsyncData, useRequestEvent, useRouter } from '#imports'
 import { ACCESS_PATH, INVITE_PATH } from '../auth/paths'
+import { editorsPaused } from './session-end'
 import { createInvitationsRepository } from '../data/repositories/invitations.repository'
 import { createUsersRepository } from '../data/repositories/users.repository'
 import type { CmsRole } from '../types/auth'
@@ -275,7 +276,9 @@ export function useAdminAccessWatch() {
   let stopRoute: (() => void) | undefined
 
   async function check(minAge = 0) {
-    if (Date.now() - lastCheck < minAge) {
+    // The session ended or changed and the tab waits for a sign-in (023): the
+    // session coordinator decides; a read now would be about another account.
+    if (Date.now() - lastCheck < minAge || editorsPaused()) {
       return
     }
     lastCheck = Date.now()

@@ -3,6 +3,7 @@ import { CmsDataError, type CmsDataErrorCode } from '../data/errors'
 const ERROR_KEYS = {
   not_found: 'cms.errors.notFound',
   permission_denied: 'cms.errors.permissionDenied',
+  auth_rejected: 'cms.errors.authRejected',
   validation: 'cms.errors.validation',
   conflict: 'cms.errors.conflict',
   locked: 'cms.errors.locked',

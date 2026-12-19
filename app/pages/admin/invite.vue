@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useAdminI18n } from '../../admin/useAdminI18n'
 import { useAdminInvitation } from '../../admin/useAdminUsers'
+import { displayNameProblem, type DisplayNameProblem } from '../../auth/display-name'
 import { ACCESS_PATH, LOGIN_PATH } from '../../auth/paths'
 import { CmsInvitationError } from '../../data/repositories/invitations.repository'
 import type { CmsAuthIdentity } from '../../types/auth'
@@ -46,7 +47,9 @@ const info = ref<CmsInvitationInfo | null>(null)
 const account = ref<CmsAuthIdentity | null>(null)
 const name = ref('')
 const password = ref('')
-const errors = reactive<{ name?: string, password?: string, form?: string }>({})
+// A new account types its password twice (023): a typo would lock the person out.
+const repeat = ref('')
+const errors = reactive<{ name?: string, password?: string, repeat?: string, form?: string }>({})
 const busy = ref(false)
 
 const signInLink = `${LOGIN_PATH}?redirect=${encodeURIComponent(ACCESS_PATH)}`
@@ -59,9 +62,15 @@ const mode = computed<'session' | 'existing' | 'new'>(() => {
   return info.value?.accountExists ? 'existing' : 'new'
 })
 
-const roleLine = computed(() => info.value
-  ? t('cms.invite.role', { role: t(`cms.roles.${info.value.role}`), hint: t(`cms.users.roleHint.${info.value.role}`) })
-  : '')
+const NAME_PROBLEMS: Record<DisplayNameProblem, string> = {
+  required: 'cms.validation.nameRequired',
+  too_long: 'cms.validation.nameTooLong',
+  invalid: 'cms.validation.nameInvalid',
+}
+
+function nameMessage(problem: DisplayNameProblem): string {
+  return t(NAME_PROBLEMS[problem], { max: CMS_DISPLAY_NAME_MAX })
+}
 
 function stageOf(reason: CmsInvitationFailure): Stage {
   switch (reason) {
@@ -152,7 +161,7 @@ async function onHashChange() {
   const next = await takeToken()
   if (next) {
     token.value = next
-    errors.name = errors.password = errors.form = undefined
+    errors.name = errors.password = errors.repeat = errors.form = undefined
     await load()
   }
 }
@@ -168,19 +177,23 @@ onBeforeUnmount(() => {
 })
 
 async function accept() {
-  errors.name = errors.password = errors.form = undefined
+  errors.name = errors.password = errors.repeat = errors.form = undefined
   const trimmed = name.value.trim()
+  const problem = displayNameProblem(name.value)
 
-  if (!trimmed) {
-    errors.name = t('cms.invite.nameRequired')
+  if (problem) {
+    errors.name = nameMessage(problem)
   }
   if (mode.value === 'new' && password.value.length < CMS_PASSWORD_MIN) {
-    errors.password = t('cms.invite.passwordShort', { min: CMS_PASSWORD_MIN })
+    errors.password = t('cms.validation.password', { min: CMS_PASSWORD_MIN })
+  }
+  if (mode.value === 'new' && repeat.value !== password.value) {
+    errors.repeat = t('cms.validation.confirmed')
   }
   if (mode.value === 'existing' && !password.value) {
     errors.password = t('cms.invite.passwordRequired')
   }
-  if (errors.name || errors.password || !info.value) {
+  if (errors.name || errors.password || errors.repeat || !info.value) {
     return
   }
 
@@ -220,11 +233,12 @@ async function finish() {
 
 async function onAcceptError(reason: CmsInvitationFailure, trimmed: string) {
   if (reason === 'weak_password') {
-    errors.password = t('cms.invite.passwordShort', { min: CMS_PASSWORD_MIN })
+    errors.password = t('cms.validation.password', { min: CMS_PASSWORD_MIN })
     return
   }
   if (reason === 'name_required') {
-    errors.name = t('cms.invite.nameRequired')
+    // The server's rule is the page's: what it refuses has a reason here.
+    errors.name = nameMessage(displayNameProblem(name.value) ?? 'invalid')
     return
   }
   if (reason === 'account_exists' && info.value) {
@@ -294,8 +308,15 @@ const expiresOn = computed(() => info.value
       </p>
 
       <template v-else-if="stage === 'form' || stage === 'done'">
-        <p class="invite__text">
-          {{ roleLine }}
+        <p
+          v-if="info"
+          class="invite__text invite__role"
+        >
+          {{ t('cms.invite.role', { role: t(`cms.roles.${info.role}`) }) }}
+          <AdminInfoTip
+            :label="t('cms.common.roleInfo')"
+            :text="t(`cms.roles.about.${info.role}`)"
+          />
         </p>
         <form
           class="invite__form"
@@ -316,26 +337,34 @@ const expiresOn = computed(() => info.value
             readonly
           />
           <AdminInput
-            v-if="mode !== 'session'"
-            v-model="password"
-            :label="t(mode === 'new' ? 'cms.invite.newPassword' : 'cms.invite.ownPassword')"
-            :hint="mode === 'new' ? t('cms.invite.passwordHint', { min: CMS_PASSWORD_MIN }) : t('cms.invite.ownPasswordHint')"
-            :error="errors.password"
-            :disabled="busy"
-            name="password"
-            type="password"
-            :autocomplete="mode === 'new' ? 'new-password' : 'current-password'"
-            required
-          />
-          <AdminInput
             v-model="name"
             :label="t('cms.invite.name')"
-            :hint="t('cms.invite.nameHint')"
             :error="errors.name"
             :disabled="busy"
             name="name"
             autocomplete="name"
             :maxlength="CMS_DISPLAY_NAME_MAX"
+            required
+          />
+          <AdminPasswordInput
+            v-if="mode !== 'session'"
+            v-model="password"
+            :label="t(mode === 'new' ? 'cms.invite.newPassword' : 'cms.invite.ownPassword')"
+            :hint="errors.password ? undefined : mode === 'new' ? t('cms.validation.passwordHint', { min: CMS_PASSWORD_MIN }) : t('cms.invite.ownPasswordHint')"
+            :error="errors.password"
+            :disabled="busy"
+            name="password"
+            :autocomplete="mode === 'new' ? 'new-password' : 'current-password'"
+            required
+          />
+          <AdminPasswordInput
+            v-if="mode === 'new'"
+            v-model="repeat"
+            :label="t('cms.invite.repeatPassword')"
+            :error="errors.repeat"
+            :disabled="busy"
+            name="repeat-password"
+            autocomplete="new-password"
             required
           />
           <AdminButton
@@ -405,6 +434,12 @@ const expiresOn = computed(() => info.value
   color: var(--cms-text-secondary);
   font-size: var(--cms-type-body-size);
   line-height: var(--cms-type-body-line);
+}
+
+.invite__role {
+  display: flex;
+  align-items: center;
+  gap: var(--cms-space-1);
 }
 
 .invite__form :deep(.invite__submit) {

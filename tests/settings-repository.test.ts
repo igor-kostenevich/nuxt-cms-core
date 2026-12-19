@@ -113,7 +113,9 @@ describe('toCmsDataError', () => {
   it.each([
     ['PGRST116', 'not_found'],
     ['42501', 'permission_denied'],
-    ['PGRST301', 'permission_denied'],
+    // 023: a refused session token is not an RLS refusal.
+    ['PGRST301', 'auth_rejected'],
+    ['PGRST303', 'auth_rejected'],
     ['P0002', 'not_found'],
     ['23514', 'validation'],
     ['23502', 'validation'],

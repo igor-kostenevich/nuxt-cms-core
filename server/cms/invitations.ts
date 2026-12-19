@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto'
 import {
-  CMS_DISPLAY_NAME_MAX,
   CMS_PASSWORD_MAX_BYTES,
   CMS_PASSWORD_MIN,
   type CmsInvitationFailure,
@@ -27,19 +26,8 @@ export function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex')
 }
 
-/**
- * The name a person gives: trimmed, 1–CMS_DISPLAY_NAME_MAX characters, no control characters — C0, DEL
- * and C1, as the database check `[[:cntrl:]]` refuses them.
- */
-export function readName(value: unknown): string | null {
-  if (typeof value !== 'string') {
-    return null
-  }
-
-  const name = value.trim()
-  // eslint-disable-next-line no-control-regex
-  return name.length >= 1 && name.length <= CMS_DISPLAY_NAME_MAX && !/[\u0000-\u001F\u007F-\u009F]/.test(name) ? name : null
-}
+/** The name rule shared with the page (023): app/auth/display-name.ts. */
+export { readDisplayName as readName } from '../../app/auth/display-name'
 
 /** A new password: at least CMS_PASSWORD_MIN characters, at most 72 bytes (the project may ask for more). */
 export function readPassword(value: unknown): string | null {

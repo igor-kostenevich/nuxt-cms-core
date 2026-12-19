@@ -34,9 +34,9 @@ const roleChoices = computed(() => CMS_ROLES.map(role => ({
 })))
 
 /** «19 груд.»: invitations live 7 days, the year adds nothing. */
-function formatDate(value: string | null): string {
+function formatDate(value: string | null, month: 'short' | 'long' = 'short'): string {
   return value
-    ? new Intl.DateTimeFormat(locale.value, { day: 'numeric', month: 'short' }).format(new Date(value))
+    ? new Intl.DateTimeFormat(locale.value, { day: 'numeric', month }).format(new Date(value))
     : ''
 }
 
@@ -463,7 +463,7 @@ async function submitApprove() {
     <!-- Invite; the new link is shown in the same dialog -->
     <AdminDialog
       v-model:open="inviteOpen"
-      :title="created ? t(created.renewed ? 'cms.users.invite.renewedTitle' : 'cms.users.invite.createdTitle', { email: created.email }) : t('cms.users.invite.title')"
+      :title="created ? t(created.renewed ? 'cms.users.invite.renewedTitle' : 'cms.users.invite.createdTitle') : t('cms.users.invite.title')"
       :persistent="inviting"
     >
       <form
@@ -506,6 +506,9 @@ async function submitApprove() {
         v-else
         class="users__form"
       >
+        <p class="users__for">
+          {{ t('cms.users.invite.for', { email: created.email }) }}
+        </p>
         <AdminAlert
           v-if="created.renewed"
           tone="warning"
@@ -532,7 +535,10 @@ async function submitApprove() {
           </AdminButton>
         </div>
         <p class="users__note">
-          {{ t('cms.users.invite.next', { date: formatDate(created.expiresAt) }) }}
+          {{ t('cms.users.invite.next', { date: formatDate(created.expiresAt, 'long') }) }}
+        </p>
+        <p class="users__note">
+          {{ t('cms.users.invite.nextSteps') }}
         </p>
       </div>
 
@@ -792,6 +798,13 @@ async function submitApprove() {
 .users__note {
   margin: 0;
   color: var(--cms-text-secondary);
+  font-size: var(--cms-type-body-size);
+  line-height: var(--cms-type-body-line);
+}
+
+.users__for {
+  margin: 0;
+  overflow-wrap: anywhere;
   font-size: var(--cms-type-body-size);
   line-height: var(--cms-type-body-line);
 }

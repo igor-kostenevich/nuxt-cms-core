@@ -48,6 +48,16 @@ describe('findAdminRouteViolations', () => {
     ])).toEqual(['missing-gate /admin/access'])
   })
 
+  it('passes the public recovery page (023) and gates «My account»', () => {
+    expect(check([
+      { path: '/admin/recovery', file: `${CORE}/admin/recovery.vue`, meta: {} },
+      { path: '/admin/account', file: `${CORE}/admin/account.vue`, meta: gate },
+    ])).toEqual([])
+    expect(check([
+      { path: '/admin/account', file: `${CORE}/admin/account.vue`, meta: {} },
+    ])).toEqual(['missing-gate /admin/account'])
+  })
+
   it('rejects a Core admin page without the gate', () => {
     expect(check([
       { path: '/admin/reports', file: `${CORE}/admin/reports.vue`, meta: { middleware: ['other'] } },

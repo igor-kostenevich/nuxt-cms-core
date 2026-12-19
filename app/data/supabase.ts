@@ -59,7 +59,13 @@ const ERROR_CODES: Record<string, CmsDataErrorCode> = {
   PGRST116: 'not_found',
   P0002: 'not_found',
   '42501': 'permission_denied',
-  PGRST301: 'permission_denied',
+  // 023: no valid JWT (malformed, bad signature — 301; expired — 303), not an
+  // RLS refusal. Checked on PostgREST v16.1 (docs/implementation/023-account.md, S-4).
+  PGRST301: 'auth_rejected',
+  PGRST303: 'auth_rejected',
+  // 023: answered in the browser, never sent — the token of this admin tab
+  // belongs to another account now (session-guard.ts).
+  CMSSW: 'auth_rejected',
   '23514': 'validation',
   '23502': 'validation',
   // Foreign key: e.g. a Brand media id that does not exist.
@@ -94,6 +100,17 @@ const ERROR_CODES: Record<string, CmsDataErrorCode> = {
   CMSAM: 'already_member',
   CMSRL: 'rate_limited',
   CMSST: 'wrong_state',
+}
+
+/**
+ * Storage answers a refused session token with the same 400 / "403" as an RLS
+ * refusal; only the text tells them apart (storage-api v1.69, 023 S-4). An
+ * unknown wording stays `permission_denied`, as before 023.
+ */
+const STORAGE_JWT_REFUSAL = /"exp" claim|signature verification failed|Invalid Compact JWS|jwt expired|invalid jwt/i
+
+export function isStorageJwtRefusal(message: string): boolean {
+  return STORAGE_JWT_REFUSAL.test(message)
 }
 
 function toErrorCode(code: string): CmsDataErrorCode {

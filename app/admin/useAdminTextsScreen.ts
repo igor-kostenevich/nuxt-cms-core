@@ -1,6 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch, type Ref } from 'vue'
 import { createFieldDiscoveryRepository, type CmsTypeFieldPattern } from '../data/repositories/field-discovery.repository'
 import { CmsDataError } from '../data/errors'
+import { leaveConfirmed } from './session-end'
 import { createReviewPreviews } from './review-previews'
 import {
   createItemsRepository,
@@ -507,7 +508,8 @@ export function useAdminTextsScreen(options: {
   }
 
   function warnBeforeLeave(event: BeforeUnloadEvent) {
-    if (autosave.dirty()) {
+    // «Leave without saving» was already confirmed in the CMS's dialog (023).
+    if (autosave.dirty() && !leaveConfirmed()) {
       event.preventDefault()
     }
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { PASSWORD_MIN_LENGTH } from '../app/admin/validation'
+import { CMS_PASSWORD_MIN } from '../app/types/users'
 import { useAdminValidation } from '../app/admin/useAdminValidation'
 
 vi.mock('../app/admin/useAdminI18n', () => ({
@@ -42,14 +42,15 @@ describe('admin field rules', () => {
     expect(rule('(067) 123-45-67')).toBe(true)
   })
 
-  it('checks password length without trimming', () => {
+  it('checks a new password length (8) without trimming', () => {
     const rule = password()
-    const shortest = 'a'.repeat(PASSWORD_MIN_LENGTH)
+    const shortest = 'a'.repeat(CMS_PASSWORD_MIN)
 
     expect(rule('')).toBe(true)
     expect(rule(shortest.slice(1))).toBe(invalid)
     expect(rule(shortest)).toBe(true)
-    expect(rule('  abcd')).toBe(true)
+    expect(rule('    abcd')).toBe(true)
+    expect(rule('  abcd')).toBe(invalid)
   })
 
   it('compares a confirmation with the current other value', () => {

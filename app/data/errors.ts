@@ -1,6 +1,12 @@
 export type CmsDataErrorCode =
   | 'not_found'
   | 'permission_denied'
+  /**
+   * The backend refused the session token itself (expired, revoked or malformed
+   * JWT), before it looked at any permission (023, C-137). The session is
+   * checked again; the action is not repeated automatically.
+   */
+  | 'auth_rejected'
   /** The backend rejected the value: not a content object, over the size limit, bad locale. */
   | 'validation'
   /** The write would replace data the caller did not confirm replacing (Restore over a draft). */

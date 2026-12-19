@@ -1,4 +1,5 @@
-import { PASSWORD_MIN_LENGTH, type FieldRule } from './validation'
+import { CMS_PASSWORD_MIN } from '../types/users'
+import type { FieldRule } from './validation'
 import { useAdminI18n } from './useAdminI18n'
 
 const PHONE_MIN_DIGITS = 7
@@ -47,7 +48,12 @@ export function useAdminValidation() {
     }
   }
 
-  /** Empty is valid. Does not trim: a space can be part of the password. */
+  /**
+   * A new password (account, invitation, recovery): at least CMS_PASSWORD_MIN
+   * characters. Not for the login form — an older, shorter password must still
+   * sign in (023). Empty is valid. Does not trim: a space can be part of it.
+   * The project may ask for more; the auth server has the last word.
+   */
   function password(): FieldRule {
     return (value) => {
       const raw = text(value)
@@ -56,7 +62,7 @@ export function useAdminValidation() {
         return true
       }
 
-      return raw.length >= PASSWORD_MIN_LENGTH || t('cms.validation.password', { min: PASSWORD_MIN_LENGTH })
+      return raw.length >= CMS_PASSWORD_MIN || t('cms.validation.password', { min: CMS_PASSWORD_MIN })
     }
   }
 

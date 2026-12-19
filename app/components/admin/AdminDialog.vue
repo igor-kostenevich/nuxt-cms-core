@@ -20,10 +20,20 @@ const props = withDefaults(defineProps<{
    * drafts): no Esc, no backdrop click, the close button is off.
    */
   persistent?: boolean
+  /** Shows the close button. Off for a dialog that only its own actions close (023: sign in again). */
+  closable?: boolean
+  /**
+   * An opaque backdrop: the page behind is not seen (023: after the session
+   * ended, the previous account's content stays out of sight). Only visual —
+   * a modal dialog already makes the page inert for the keyboard and screen readers.
+   */
+  opaque?: boolean
 }>(), {
   size: 'md',
   silent: false,
   persistent: false,
+  closable: true,
+  opaque: false,
 })
 
 const open = defineModel<boolean>('open', { required: true })
@@ -96,7 +106,7 @@ defineExpose({ close })
     <dialog
       ref="dialog"
       class="cms-admin admin-dialog"
-      :class="`admin-dialog--${size}`"
+      :class="[`admin-dialog--${size}`, { 'admin-dialog--opaque': opaque }]"
       :lang="locale"
       :aria-labelledby="titleId"
       @cancel="onCancel"
@@ -114,6 +124,7 @@ defineExpose({ close })
             {{ title }}
           </h2>
           <AdminButton
+            v-if="closable"
             variant="ghost"
             size="sm"
             icon-only
@@ -165,6 +176,10 @@ defineExpose({ close })
 
 .admin-dialog::backdrop {
   background: rgb(0 0 0 / 40%);
+}
+
+.admin-dialog--opaque::backdrop {
+  background: var(--cms-neutral-900);
 }
 
 .admin-dialog__panel {

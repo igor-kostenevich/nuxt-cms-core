@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
+import { leaveConfirmed } from '../../../admin/session-end'
 import { cmsContent } from '#cms/content'
 import { contentLabel } from '../../../admin/content-label'
 import { itemPlans, type ItemPlan } from '../../../admin/translation-file/review'
@@ -481,7 +482,10 @@ function downloadReport() {
 
 /** A reload or closing the tab during Import asks first; what was written stays in the drafts. */
 function warnBeforeUnload(event: BeforeUnloadEvent) {
-  event.preventDefault()
+  // «Leave without saving» was already confirmed in the CMS's dialog (023).
+  if (!leaveConfirmed()) {
+    event.preventDefault()
+  }
 }
 
 watch(step, (value) => {

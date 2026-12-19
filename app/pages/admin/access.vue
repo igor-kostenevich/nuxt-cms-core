@@ -63,7 +63,7 @@ async function newCode() {
 
 async function signOut() {
   await logout()
-  window.location.assign('/admin/login')
+  window.location.assign('/admin/login?reason=signed_out')
 }
 </script>
 

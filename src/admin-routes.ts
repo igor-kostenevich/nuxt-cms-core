@@ -13,7 +13,9 @@ export const ADMIN_GATE = 'cms-auth'
 /** Core admin routes that are open without a CMS session. */
 // `/admin/invite` (015): a person without an account or CMS access accepts an
 // invitation there; the token, not a session, decides.
-export const PUBLIC_ADMIN_PATHS: readonly string[] = ['/admin/login', '/admin/invite']
+// `/admin/recovery` (023): setting a new password from a recovery email; the
+// link, not a session, decides.
+export const PUBLIC_ADMIN_PATHS: readonly string[] = ['/admin/login', '/admin/invite', '/admin/recovery']
 
 /** The part of a Nuxt page route the check reads (`NuxtPage`). */
 export interface AdminRouteInput {
