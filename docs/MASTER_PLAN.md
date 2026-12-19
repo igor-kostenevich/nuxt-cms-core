@@ -1856,6 +1856,11 @@ FIX REQUIRED (C-5) → виправлено → фінальний recheck READY
   `doctor`); перейменування ключа статичної сторінки з перенесенням контенту (C-131).
 - **Anti-scope.** Власний генератор / package manager, cloud installer, wizard, автофікс
   конфліктів, Docker як вимога, Kubernetes / IaC, власний backup engine.
+- **Acceptance (додано після 023).** На першому hosted-проєкті пройдено чек-лист 023 (guide
+  `docs/guides/users-and-access.md`, «Перед першим клієнтським запуском»; §5, рядок «Перевірки 023 на hosted
+  Supabase»): «Require current password» і інші Auth-політики, відкликання сесій runbook C, Custom SMTP і реальна
+  доставка листа відновлення через Resend, Redirect URL `/admin/recovery`, шаблон листа, сумісність із
+  `siteAccounts: true`. Результати записано; без цього перший клієнтський запуск не робимо.
 - **Залежності.** Усі попередні.
 - **Блокуючі рішення.** D-50, D-51, D-52, D-53, D-55.
 - **Джерела.** §30–32, §35–37; Б16, Б20, Б21.
