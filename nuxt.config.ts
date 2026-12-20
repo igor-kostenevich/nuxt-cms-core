@@ -1,5 +1,6 @@
 import { createResolver } from '@nuxt/kit'
 import { defineNuxtConfig } from 'nuxt/config'
+import { CORE_ADMIN_REDIRECTS } from './src/admin-routes'
 
 const { resolve } = createResolver(import.meta.url)
 
@@ -42,5 +43,10 @@ export default defineNuxtConfig({
     '/admin/recovery': { headers: { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } },
     '/admin/edit': { ssr: false, headers: { 'cache-control': 'no-store' } },
     '/admin/edit/**': { ssr: false, headers: { 'cache-control': 'no-store' } },
+    // 024: old addresses of the settings section. Rules, not pages (the route
+    // check knows them, src/admin-routes.ts); they apply to a full load and to
+    // a client navigation alike, and without a session the target sends to
+    // the login as any admin page.
+    ...Object.fromEntries(Object.entries(CORE_ADMIN_REDIRECTS).map(([from, to]) => [from, { redirect: { to, statusCode: 307 } }])),
   },
 })

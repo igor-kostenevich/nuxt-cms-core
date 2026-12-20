@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { isLocaleCode, languageInput, searchLanguages } from '../app/admin/languages'
+import { roleCan } from '../app/auth/permissions'
+import { canSeeLanguages, isLocaleCode, languageInput, searchLanguages } from '../app/admin/languages'
+import { CMS_ROLES } from '../app/types/auth'
 
 describe('Settings → Languages catalog', () => {
   it('finds a language by its name start before names that only contain the text', () => {
@@ -41,5 +43,12 @@ describe('Settings → Languages catalog', () => {
     } finally {
       Intl.DisplayNames.supportedLocalesOf = supported
     }
+  })
+})
+
+describe('System → Languages visibility (024)', () => {
+  it('shows the section to the owner and admins, not to editors', () => {
+    const seen = Object.fromEntries(CMS_ROLES.map(role => [role, canSeeLanguages(permission => roleCan(role, permission))]))
+    expect(seen).toEqual({ owner: true, admin: true, editor: false })
   })
 })

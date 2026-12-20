@@ -37,14 +37,16 @@ end;
 $$;
 
 -- Runs as the caller (security invoker), so RLS of the current role applies.
-create function pg_temp.rename_site(name text)
+-- 024: the form's fields are written only by cms_site_settings_save; the
+-- maintenance flag is still a direct write of its column, behind the policy.
+create function pg_temp.touch_settings()
 returns bigint
 language plpgsql
 as $$
 declare
   changed bigint;
 begin
-  update public.cms_site_settings set site_name = name where id = 1;
+  update public.cms_site_settings set maintenance_mode = maintenance_mode where id = 1;
   get diagnostics changed = row_count;
   return changed;
 end;
@@ -129,10 +131,10 @@ select throws_ok(
 -- cms_can() behind RLS: site settings (004b) ----------------------------------
 
 select pg_temp.sign_in('00000000-0000-4000-8000-00000000c0e1');
-select is(pg_temp.rename_site('by editor'), 0::bigint, 'an editor update of site settings changes no row');
+select is(pg_temp.touch_settings(), 0::bigint, 'an editor update of site settings changes no row');
 
 select pg_temp.sign_in('00000000-0000-4000-8000-00000000c0a1');
-select is(pg_temp.rename_site('by owner'), 1::bigint, 'an owner update of site settings changes the row');
+select is(pg_temp.touch_settings(), 1::bigint, 'an owner update of site settings changes the row');
 
 reset role;
 

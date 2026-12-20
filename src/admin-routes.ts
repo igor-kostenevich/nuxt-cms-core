@@ -17,6 +17,29 @@ export const ADMIN_GATE = 'cms-auth'
 // link, not a session, decides.
 export const PUBLIC_ADMIN_PATHS: readonly string[] = ['/admin/login', '/admin/invite', '/admin/recovery']
 
+/**
+ * Old Core admin addresses and where they lead now (024): route rules of the
+ * layer (nuxt.config.ts), not pages. For each, Nuxt adds a route to its own
+ * component stub so a client navigation matches too; only these stubs are
+ * Core's, any other route under /admin without a Core file stays a violation.
+ */
+export const CORE_ADMIN_REDIRECTS: Readonly<Record<string, string>> = {
+  '/admin/settings/languages': '/admin/languages',
+  '/admin/settings/brand': '/admin/settings#logo',
+}
+
+/** Nuxt's stub component of a redirect route rule (nuxt/dist/pages/runtime/component-stub). */
+const REDIRECT_STUB_FILE = /[\\/]nuxt[\\/]dist[\\/]pages[\\/]runtime[\\/]component-stub\.[cm]?[jt]s$/
+
+function isCoreRedirectStub(route: AdminRouteInput, path: string): boolean {
+  return route.file !== undefined
+    && REDIRECT_STUB_FILE.test(route.file)
+    && Object.hasOwn(CORE_ADMIN_REDIRECTS, path)
+    && !route.children?.length
+    // Nuxt's stub answers its own path only; an alias would take another one.
+    && toArray(route.alias).length === 0
+}
+
 /** The part of a Nuxt page route the check reads (`NuxtPage`). */
 export interface AdminRouteInput {
   path: string
@@ -65,6 +88,11 @@ export function findAdminRouteViolations(
 
   function visit(route: AdminRouteInput, parentPath: string, parentGated: boolean) {
     const path = joinPath(parentPath, route.path)
+
+    if (isCoreRedirectStub(route, path)) {
+      return
+    }
+
     const gated = parentGated || hasGate(route.meta)
     const core = route.file !== undefined && isCoreFile(route.file)
     const aliases = toArray(route.alias).filter((alias): alias is string => typeof alias === 'string')

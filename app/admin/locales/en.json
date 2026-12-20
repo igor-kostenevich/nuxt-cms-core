@@ -68,36 +68,24 @@
         "editSite": "Edit site",
         "texts": "Texts & translations",
         "submissions": "Submissions",
-        "content": "Content"
+        "content": "Content",
+        "languages": "Languages"
       },
       "logoutFailed": "Could not log out. Try again.",
       "menu": "Menu",
-      "closeMenu": "Close menu"
+      "closeMenu": "Close menu",
+      "logoutUnsaved": {
+        "title": "Log out without saving?",
+        "body": "This page has unsaved changes. They will be lost when you log out.",
+        "stay": "Stay",
+        "confirm": "Log out without saving"
+      }
     },
     "settings": {
       "siteName": "Site name",
-      "contactEmail": "Contact email",
-      "contactPhone": "Contact phone",
+      "contactEmail": "Email",
+      "contactPhone": "Phone",
       "save": "Save",
-      "saved": "Settings saved.",
-      "brand": {
-        "title": "Brand",
-        "logo": "Logo",
-        "favicon": "Favicon",
-        "choose": "Choose",
-        "change": "Change",
-        "remove": "Remove",
-        "none": "Not set",
-        "hint": "The site shows these where its code uses them.",
-        "saved": "Brand saved."
-      },
-      "nav": {
-        "label": "Settings sections",
-        "general": "General",
-        "brand": "Brand",
-        "languages": "Languages"
-      },
-      "siteNameTranslationHint": "Leave empty to show the name in the default language.",
       "languages": {
         "monolingual": "The site has one language. Add another one to translate content.",
         "ownerOnly": "Only the owner can manage languages.",
@@ -158,16 +146,78 @@
           "badgeReadyTooltip": "Every text is translated and saved to the site. Visitors see the language once it is activated."
         }
       },
-      "siteNameDefaultHint": "In {language}, the main language of the site.",
-      "siteNameOther": "Site name in other languages",
-      "siteNameFilled": "{filled} of {total} filled in",
       "analytics": {
-        "title": "Statistics",
         "enabled": "Collect visit statistics",
         "hint": "Takes effect the next time site pages are opened. Statistics collected before are kept.",
-        "notConfigured": "Google Analytics is not set up by the developer, so no statistics are collected even when this is on."
+        "immediate": "Applies at once"
       },
-      "noAccess": "Site settings are available to the owner and administrators."
+      "noAccess": "Site settings are available to the owner and administrators.",
+      "address": "Address",
+      "addressTooLong": "No more than {max} characters.",
+      "otherLanguages": "In other languages ({filled} of {total})",
+      "sections": {
+        "general": "General",
+        "contacts": "Contacts",
+        "social": "Social media",
+        "analytics": "Analytics"
+      },
+      "logo": {
+        "label": "Logo",
+        "choose": "Choose logo",
+        "change": "Change",
+        "remove": "Remove",
+        "deleted": "The file was deleted from the library",
+        "gone": "The file is no longer available — choose another one."
+      },
+      "social": {
+        "add": "Add social network",
+        "remove": "Remove {network}",
+        "networks": {
+          "instagram": "Instagram",
+          "facebook": "Facebook",
+          "youtube": "YouTube",
+          "tiktok": "TikTok",
+          "telegram": "Telegram"
+        },
+        "placeholders": {
+          "instagram": "instagram.com/name",
+          "facebook": "facebook.com/name",
+          "youtube": "youtube.com/@name",
+          "tiktok": "tiktok.com/@name",
+          "telegram": "t.me/name"
+        },
+        "errors": {
+          "invalid": "This does not look like a page address.",
+          "host": "Enter a {network} link.",
+          "path": "Enter the address of your page, not the network's home page.",
+          "length": "The address is too long."
+        }
+      },
+      "unsaved": {
+        "title": "You have unsaved changes",
+        "cancel": "Cancel"
+      },
+      "savedToast": "Settings saved",
+      "invalid": "Check the fields marked in red.",
+      "offline": "Could not reach the server. Your changes are still in the form — try again.",
+      "noPermission": "You do not have permission to change settings.",
+      "loadFailed": "Could not load the settings.",
+      "retry": "Try again",
+      "stale": {
+        "title": "The settings changed while this page was open. Your changes were not saved; they are still in the form.",
+        "load": "Load the latest",
+        "confirmTitle": "Load the latest settings?",
+        "confirmBody": "Your unsaved changes on this page will be lost.",
+        "confirm": "Load"
+      },
+      "leave": {
+        "title": "Leave without saving?",
+        "body": "Unsaved changes to the settings will be lost.",
+        "stay": "Stay",
+        "confirm": "Leave without saving"
+      },
+      "inLanguage": "{field} ({language})",
+      "fallbackNote": "If left empty, the site uses the default language."
     },
     "validation": {
       "required": "Fill in this field.",
@@ -1004,7 +1054,8 @@
       },
       "autosaveHintEditor": "Changes are saved as drafts automatically. An owner or admin saves them to the site.",
       "autosaveHintOffSite": "Changes are saved as drafts automatically. This entry is not on the site: they appear there once the entry is published in its editor.",
-      "restoreCurrent": "On the site now: {version}"
+      "restoreCurrent": "On the site now: {version}",
+      "languagesLink": "Site languages"
     },
     "submissions": {
       "title": "Submissions",
@@ -1153,7 +1204,13 @@
         "logo": "logo",
         "favicon": "favicon",
         "maintenance_mode": "maintenance mode",
-        "analytics_enabled": "statistics collection"
+        "analytics_enabled": "statistics collection",
+        "address": "address",
+        "instagram": "Instagram",
+        "facebook": "Facebook",
+        "youtube": "YouTube",
+        "tiktok": "TikTok",
+        "telegram": "Telegram"
       },
       "events": {
         "page": {
@@ -1685,6 +1742,9 @@
         "body": "Account: {email}",
         "submit": "Save password"
       }
+    },
+    "languages": {
+      "noAccess": "Site languages are available to the owner and administrators."
     }
   }
 }

@@ -19,6 +19,11 @@ defineProps<{
   label: string
   items: AdminMenuItem[]
   disabled?: boolean
+  /**
+   * A visible trigger with a «+» and this text instead of «⋯» (024: «Add a
+   * social network»); the list then opens from the trigger's start edge.
+   */
+  triggerLabel?: string
 }>()
 
 const emit = defineEmits<{
@@ -82,20 +87,29 @@ function onKeydown(event: KeyboardEvent) {
   <div
     ref="root"
     class="admin-menu"
+    :class="{ 'admin-menu--labelled': triggerLabel }"
     @keydown.esc.stop.prevent="close"
   >
     <button
       type="button"
       class="admin-menu__trigger"
-      :aria-label="label"
-      :title="label"
+      :aria-label="triggerLabel ? undefined : label"
+      :title="triggerLabel ? undefined : label"
       aria-haspopup="menu"
       :aria-expanded="open"
       :aria-controls="`${id}-menu`"
       :disabled="disabled"
       @click="toggle"
     >
+      <template v-if="triggerLabel">
+        <Icon
+          name="lucide:plus"
+          aria-hidden="true"
+        />
+        {{ triggerLabel }}
+      </template>
       <Icon
+        v-else
         name="lucide:ellipsis"
         aria-hidden="true"
       />
@@ -165,6 +179,21 @@ function onKeydown(event: KeyboardEvent) {
 .admin-menu__trigger:disabled {
   color: var(--cms-text-disabled);
   cursor: not-allowed;
+}
+
+.admin-menu--labelled .admin-menu__trigger {
+  gap: var(--cms-space-2);
+  width: auto;
+  padding: 0 var(--cms-space-2);
+  color: var(--cms-primary);
+  font: inherit;
+  font-size: var(--cms-type-body-small-size);
+  font-weight: var(--cms-type-label-weight);
+}
+
+.admin-menu--labelled .admin-menu__list {
+  right: auto;
+  left: 0;
 }
 
 .admin-menu__list {

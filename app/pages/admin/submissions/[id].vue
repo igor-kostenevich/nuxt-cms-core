@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { adminErrorKey } from '../../../admin/error-key'
-import { formName, pageName, submissionContacts, submissionFields, submissionPreview } from '../../../admin/forms-view'
+import { formName, sitePageName, submissionContacts, submissionFields, submissionPreview } from '../../../admin/forms-view'
 import { displayName } from '../../../admin/languages'
-import { adminForms, useAdminFormTexts, useAdminSubmission } from '../../../admin/useAdminForms'
+import { adminForms, useAdminFormTexts, useAdminPageLabels, useAdminSubmission } from '../../../admin/useAdminForms'
 import { useAdminI18n } from '../../../admin/useAdminI18n'
 import { useAdminToast } from '../../../admin/useAdminToast'
 import type { AdminMenuItem } from '../../../components/admin/AdminMenu.vue'
@@ -37,12 +37,14 @@ const from = computed(() => {
 })
 
 const { text, ready: textsReady } = useAdminFormTexts()
+// Page names from cms.content.ts (024); the address stays in the tooltip.
+const pageLabels = useAdminPageLabels()
 const item = useAdminSubmission(id, from, canView)
 const { languages, ready: languagesReady } = useCmsLanguages()
 
 await Promise.all([textsReady, languagesReady, canView.value ? item.ready : Promise.resolve()])
 
-const page = computed(() => pageName(submission.value?.pagePath ?? null, languages.value.map(language => language.code), t('cms.submissions.homePage')))
+const page = computed(() => sitePageName(submission.value?.pagePath ?? null, languages.value.map(language => language.code), t('cms.submissions.homePage'), pageLabels.value))
 
 const submission = item.submission
 const form = computed(() => (submission.value ? adminForms.get(submission.value.formKey) : undefined))

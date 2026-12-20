@@ -3,7 +3,9 @@ import {
   csvCell,
   humanize,
   pageName,
-  pageNames,
+  sitePageName,
+  sitePageNames,
+  sitePath,
   submissionContacts,
   submissionFields,
   submissionPreview,
@@ -126,7 +128,22 @@ describe('submissions in the admin (011)', () => {
     expect(pageName('/%D0%BF%D1%80%D0%BE', languages, 'Home page')).toBe('Про')
     expect(pageName('/bad%E0', languages, 'Home page')).toBe('Bad%e0')
     expect(pageName(null, languages, 'Home page')).toBe('')
-    expect(pageNames(['/about', '/uk/about', '/', '/uk'], languages, 'Home page')).toEqual(['About', 'Home page'])
+    expect(sitePageNames(['/about', '/uk/about', '/', '/uk'], languages, 'Home page', new Map())).toEqual(['About', 'Home page'])
+  })
+
+  it('names a page by its label from cms.content.ts, whatever the prefix, slash, query or fragment (024)', () => {
+    const languages = ['en', 'uk']
+    const labels = new Map([['/', 'Головна'], ['/services/web-design', 'Веб-дизайн'], ['/contacts', 'Контакти']])
+
+    expect(sitePath('/uk/Services/Web-Design/?ref=ad#form', languages)).toBe('/services/web-design')
+    expect(sitePageName('/uk/services/web-design/', languages, 'Home page', labels)).toBe('Веб-дизайн')
+    expect(sitePageName('/contacts?utm_source=x', languages, 'Home page', labels)).toBe('Контакти')
+    expect(sitePageName('/en#top', languages, 'Home page', labels)).toBe('Головна')
+    // Not a page of cms.content.ts: the name from the address, as before.
+    expect(sitePageName('/blog/first-post?x=1', languages, 'Home page', labels)).toBe('First post')
+    expect(sitePageName('/uk', languages, 'Home page', new Map())).toBe('Home page')
+    expect(sitePageName(null, languages, 'Home page', labels)).toBe('')
+    expect(sitePageNames(['/contacts', '/uk/contacts/', '/x'], languages, 'Home page', labels)).toEqual(['Контакти', 'X'])
   })
 
   it('makes a readable name of a key', () => {

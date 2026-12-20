@@ -56,6 +56,11 @@ const current = computed(() => locale.value ?? defaultLocale.value)
 // Without them the site keeps its own wordmark and the default favicon.
 const { settings } = useSiteSettings()
 const logo = computed(() => settings.value?.logo ?? null)
+// Settings → Contacts and Social media (024): plain text and https links the
+// database checked. The address is text with line breaks (CSS pre-line), never HTML.
+const address = computed(() => settings.value?.address ?? null)
+const socialLinks = computed(() => settings.value?.socialLinks ?? [])
+const socialNames = { instagram: 'Instagram', facebook: 'Facebook', youtube: 'YouTube', tiktok: 'TikTok', telegram: 'Telegram' } as const
 
 useHead({
   link: computed(() => (settings.value?.favicon
@@ -127,6 +132,31 @@ useHead({
     <slot />
 
     <footer class="site-footer">
+      <div
+        v-if="address || socialLinks.length > 0"
+        class="container site-footer__contacts"
+      >
+        <address
+          v-if="address"
+          class="site-footer__address"
+        >{{ address }}</address>
+        <ul
+          v-if="socialLinks.length > 0"
+          class="site-footer__social"
+          aria-label="Social media"
+        >
+          <li
+            v-for="link in socialLinks"
+            :key="link.network"
+          >
+            <a
+              :href="link.url"
+              target="_blank"
+              rel="noopener noreferrer"
+            >{{ socialNames[link.network] }}</a>
+          </li>
+        </ul>
+      </div>
       <div class="container site-footer__inner">
         <span>{{ t('footer.copyright', { year }) }}</span>
         <nav aria-label="Footer">
@@ -156,6 +186,32 @@ useHead({
 </template>
 
 <style>
+.site-footer__contacts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 16px 32px;
+  padding-bottom: 16px;
+}
+
+.site-footer__address {
+  font-style: normal;
+  white-space: pre-line;
+}
+
+.site-footer__social {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.site-footer__social a {
+  color: inherit;
+}
+
 .lang-switch {
   display: flex;
   gap: 4px;

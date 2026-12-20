@@ -650,37 +650,58 @@ export type Database = {
       }
       cms_site_settings: {
         Row: {
+          address: string | null
           analytics_enabled: boolean
           contact_email: string | null
           contact_phone: string | null
+          facebook_url: string | null
           favicon_media_id: string | null
           id: number
+          instagram_url: string | null
           logo_media_id: string | null
           maintenance_mode: boolean
+          revision: number
           site_name: string
+          telegram_url: string | null
+          tiktok_url: string | null
           updated_at: string
+          youtube_url: string | null
         }
         Insert: {
+          address?: string | null
           analytics_enabled?: boolean
           contact_email?: string | null
           contact_phone?: string | null
+          facebook_url?: string | null
           favicon_media_id?: string | null
           id?: number
+          instagram_url?: string | null
           logo_media_id?: string | null
           maintenance_mode?: boolean
+          revision?: number
           site_name?: string
+          telegram_url?: string | null
+          tiktok_url?: string | null
           updated_at?: string
+          youtube_url?: string | null
         }
         Update: {
+          address?: string | null
           analytics_enabled?: boolean
           contact_email?: string | null
           contact_phone?: string | null
+          facebook_url?: string | null
           favicon_media_id?: string | null
           id?: number
+          instagram_url?: string | null
           logo_media_id?: string | null
           maintenance_mode?: boolean
+          revision?: number
           site_name?: string
+          telegram_url?: string | null
+          tiktok_url?: string | null
           updated_at?: string
+          youtube_url?: string | null
         }
         Relationships: [
           {
@@ -701,16 +722,19 @@ export type Database = {
       }
       cms_site_settings_translations: {
         Row: {
+          address: string
           locale: string
           site_name: string
           updated_at: string
         }
         Insert: {
+          address?: string
           locale: string
           site_name?: string
           updated_at?: string
         }
         Update: {
+          address?: string
           locale?: string
           site_name?: string
           updated_at?: string
@@ -1673,6 +1697,23 @@ export type Database = {
         Returns: string
       }
       cms_schema_try: { Args: { expected_hash: string }; Returns: Json }
+      cms_site_settings_save: {
+        Args: {
+          expected_revision: number
+          new_address: string
+          new_contact_email: string
+          new_contact_phone: string
+          new_facebook_url: string
+          new_instagram_url: string
+          new_logo_media_id: string
+          new_site_name: string
+          new_telegram_url: string
+          new_tiktok_url: string
+          new_translations: Json
+          new_youtube_url: string
+        }
+        Returns: number
+      }
       cms_site_texts_for: {
         Args: { bootstrap_locale: string; page_locale: string }
         Returns: Json

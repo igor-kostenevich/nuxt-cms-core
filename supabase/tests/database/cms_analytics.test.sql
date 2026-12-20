@@ -64,8 +64,8 @@ select throws_ok(
   'admin cannot switch analytics collection'
 );
 select lives_ok(
-  $$ update public.cms_site_settings set site_name = 'Renamed by admin 013', analytics_enabled = true where id = 1 $$,
-  'admin still updates other settings when the switch keeps its value'
+  $$ update public.cms_site_settings set maintenance_mode = maintenance_mode, analytics_enabled = true where id = 1 $$,
+  'admin still updates the other direct column when the switch keeps its value'
 );
 
 select pg_temp.as_user('00000000-0000-4000-8000-000000013001');

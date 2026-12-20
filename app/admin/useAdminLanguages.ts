@@ -104,6 +104,8 @@ export function useAdminLanguages() {
     bootstrapping: computed(() => stored.value.length === 0),
     error: query.error,
     ready,
+    /** Reads the list again (024: Settings after a language went or came meanwhile). */
+    reload,
     add,
     setActive,
     moveTo,

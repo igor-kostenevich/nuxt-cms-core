@@ -1,0 +1,177 @@
+{
+  "comment": "024: social link cases, shared by the normalizer and the CHECK patterns parsed from the migration. `typed` is what a person enters; `url` the normalized link or null when it is refused.",
+  "cases": [
+    {
+      "network": "instagram",
+      "typed": "instagram.com/ranok",
+      "url": "https://instagram.com/ranok"
+    },
+    {
+      "network": "instagram",
+      "typed": "  http://www.instagram.com/ranok/  ",
+      "url": "https://www.instagram.com/ranok/"
+    },
+    {
+      "network": "instagram",
+      "typed": "HTTPS://Instagram.COM/ranok",
+      "url": "https://instagram.com/ranok"
+    },
+    {
+      "network": "instagram",
+      "typed": "//instagram.com/ranok",
+      "url": "https://instagram.com/ranok"
+    },
+    {
+      "network": "facebook",
+      "typed": "https://www.facebook.com/profile.php?id=100",
+      "url": "https://www.facebook.com/profile.php?id=100"
+    },
+    {
+      "network": "facebook",
+      "typed": "m.facebook.com/ranok",
+      "url": "https://m.facebook.com/ranok"
+    },
+    {
+      "network": "facebook",
+      "typed": "fb.com/ranok",
+      "url": "https://fb.com/ranok"
+    },
+    {
+      "network": "youtube",
+      "typed": "youtube.com/@ranok",
+      "url": "https://youtube.com/@ranok"
+    },
+    {
+      "network": "youtube",
+      "typed": "https://youtu.be/dQw4w9WgXcQ",
+      "url": "https://youtu.be/dQw4w9WgXcQ"
+    },
+    {
+      "network": "youtube",
+      "typed": "https://m.youtube.com/watch?v=abc#t=1",
+      "url": "https://m.youtube.com/watch?v=abc#t=1"
+    },
+    {
+      "network": "tiktok",
+      "typed": "www.tiktok.com/@ranok",
+      "url": "https://www.tiktok.com/@ranok"
+    },
+    {
+      "network": "telegram",
+      "typed": "t.me/ranok",
+      "url": "https://t.me/ranok"
+    },
+    {
+      "network": "telegram",
+      "typed": "https://telegram.me/+invite",
+      "url": "https://telegram.me/+invite"
+    },
+    {
+      "network": "instagram",
+      "typed": "instagram.com/кава",
+      "url": "https://instagram.com/%D0%BA%D0%B0%D0%B2%D0%B0"
+    },
+    {
+      "network": "instagram",
+      "typed": "",
+      "url": null,
+      "problem": "empty"
+    },
+    {
+      "network": "instagram",
+      "typed": "   ",
+      "url": null,
+      "problem": "empty"
+    },
+    {
+      "network": "instagram",
+      "typed": "instagram.com",
+      "url": null,
+      "problem": "path"
+    },
+    {
+      "network": "instagram",
+      "typed": "https://instagram.com/",
+      "url": null,
+      "problem": "path"
+    },
+    {
+      "network": "instagram",
+      "typed": "https://instagram.com.evil.com/ranok",
+      "url": null,
+      "problem": "host"
+    },
+    {
+      "network": "instagram",
+      "typed": "https://instagram.com@evil.com/ranok",
+      "url": null,
+      "problem": "host"
+    },
+    {
+      "network": "instagram",
+      "typed": "https://user:pass@instagram.com/ranok",
+      "url": null,
+      "problem": "host"
+    },
+    {
+      "network": "instagram",
+      "typed": "https://instagram.com:8443/ranok",
+      "url": null,
+      "problem": "host"
+    },
+    {
+      "network": "instagram",
+      "typed": "https://evil.com/instagram.com/ranok",
+      "url": null,
+      "problem": "host"
+    },
+    {
+      "network": "instagram",
+      "typed": "facebook.com/ranok",
+      "url": null,
+      "problem": "host"
+    },
+    {
+      "network": "instagram",
+      "typed": "javascript:alert(1)",
+      "url": null,
+      "problem": "invalid"
+    },
+    {
+      "network": "instagram",
+      "typed": "ftp://instagram.com/ranok",
+      "url": null,
+      "problem": "invalid"
+    },
+    {
+      "network": "instagram",
+      "typed": "https://instagram.com//evil.com",
+      "url": null,
+      "problem": "invalid"
+    },
+    {
+      "network": "instagram",
+      "typed": "https://instagram.com/?next=evil",
+      "url": null,
+      "problem": "path"
+    },
+    {
+      "network": "instagram",
+      "typed": "https://instagram.com/#ranok",
+      "url": null,
+      "problem": "path"
+    },
+    {
+      "network": "instagram",
+      "typed": "https://instagram.com/a|b",
+      "url": null,
+      "problem": "invalid"
+    },
+    {
+      "network": "instagram",
+      "typed": "https://instagram.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "url": null,
+      "problem": "length"
+    }
+  ]
+}

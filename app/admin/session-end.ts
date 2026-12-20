@@ -7,13 +7,15 @@
  * | The session now           | No unsaved work         | Unsaved work in an editor |
  * | ------------------------- | ----------------------- | ------------------------- |
  * | the same user             | nothing                 | nothing                   |
- * | none, «Sign out» here     | login, «signed out»     | (unreachable, see below)  |
+ * | none, «Sign out» here     | login, «signed out»     | login, after a question   |
  * | none (elsewhere, revoked) | login, «session ended»  | pause + sign in again     |
  * | another user              | reload the address      | pause + sign in again     |
  *
- * «Sign out» here with unsaved work is unreachable: a modal editor makes the
- * header inert and Edit Mode asks before Exit. Lost membership is the access
- * watch's (015), not this.
+ * «Sign out» here with unsaved work: the sidebar asks first (the Settings
+ * form, 024) and drops the changes only after the sign-out succeeded (or the
+ * SDK dropped the session although the request failed: a sign-out too); a modal
+ * editor makes the sidebar inert and Edit Mode asks before Exit. Lost
+ * membership is the access watch's (015), not this.
  */
 export type SessionEndAction =
   | 'none'
@@ -62,7 +64,8 @@ export function loginAfter(reason: 'signed_out' | 'session_ended', back: string 
 }
 
 /**
- * An editor host (Edit Mode, the entry dialog) as the coordinator sees it.
+ * An editor host (Edit Mode, the entry dialog, the Settings form of 024
+ * through useAdminUnsavedGuard) as the coordinator sees it.
  * `suspend` must take effect at once: it runs inside the auth callback,
  * before the next request of the editor can leave.
  */

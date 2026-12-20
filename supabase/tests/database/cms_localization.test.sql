@@ -429,18 +429,22 @@ select throws_ok(
 
 select set_config('request.jwt.claims', '{"sub": "00000000-0000-4000-8000-000000001002", "role": "authenticated"}', true);
 
-select lives_ok(
+-- 024: no direct write, even for an admin; the Settings form saves through the function.
+select throws_ok(
   $$ insert into public.cms_site_settings_translations (locale, site_name) values ('en', 'Studio EN') $$,
-  'an admin writes the site name of another language'
+  '42501', null, 'an admin cannot write settings translations directly'
 );
 
--- What PostgREST sends for an upsert: every column is updated.
 select lives_ok(
   $$
-    insert into public.cms_site_settings_translations (locale, site_name) values ('en', 'Studio EN')
-      on conflict (locale) do update set locale = excluded.locale, site_name = excluded.site_name
+    select public.cms_site_settings_save(
+      s.revision, s.site_name, s.contact_email, s.contact_phone, s.address, s.logo_media_id,
+      s.instagram_url, s.facebook_url, s.youtube_url, s.tiktok_url, s.telegram_url,
+      '[{"locale": "en", "site_name": "Studio EN", "address": ""}]'
+    )
+    from public.cms_site_settings s where s.id = 1
   $$,
-  'an admin upserts the site name of another language the way the API does'
+  'an admin saves the site name of another language with the settings'
 );
 
 -- The language of the original cannot change, even past the RPCs -----------------

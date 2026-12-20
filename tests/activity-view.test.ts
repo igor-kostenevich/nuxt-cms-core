@@ -192,7 +192,7 @@ describe('describeActivity: settings and the rest', () => {
     }), lookups()).title).toBe('Змінено налаштування: назва сайту, контактний email')
     expect(describeActivity(event({
       entityType: 'settings', action: 'update', entityId: null, details: { changes: [{ field: 'logo' }] },
-    }), lookups()).link).toBe('/admin/settings/brand')
+    }), lookups()).link).toBe('/admin/settings#logo')
   })
 
   it('ignores unknown settings fields', () => {
@@ -205,8 +205,8 @@ describe('describeActivity: settings and the rest', () => {
     expect(describeActivity(event({ entityType: 'media', action: 'upload', entityLabel: 'hero.jpg' }), lookups()))
       .toEqual({ title: 'Завантажено файл «hero.jpg»', link: '/admin/media' })
     expect(describeActivity(event({ entityType: 'media', action: 'delete', entityLabel: 'hero.jpg' }), lookups()).link).toBeNull()
-    expect(describeActivity(event({ entityType: 'language', action: 'hide', entityId: 'de', entityLabel: 'German' }), lookups()).title)
-      .toBe('Мову «German» приховано на сайті')
+    expect(describeActivity(event({ entityType: 'language', action: 'hide', entityId: 'de', entityLabel: 'German' }), lookups()))
+      .toEqual({ title: 'Мову «German» приховано на сайті', link: '/admin/languages' })
     expect(describeActivity(event({ entityType: 'form', action: 'disable', entityId: 'contact', entityLabel: 'contact' }), lookups()))
       .toEqual({ title: 'Призупинено прийом заявок: «Контакти»', link: '/admin/submissions/forms' })
   })

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { cmsContent } from '#cms/content'
 import { onKeyStroke, useMediaQuery, useMounted } from '@vueuse/core'
+import { canSeeLanguages } from '../../admin/languages'
+import { confirmLeave, discardEditors, editorsHaveUnsavedWork } from '../../admin/session-end'
 import { useAdminUnreadSubmissions } from '../../admin/useAdminForms'
 import { useAdminI18n } from '../../admin/useAdminI18n'
 import { useAdminSessionEnd } from '../../admin/useAdminSessionEnd'
@@ -51,8 +53,12 @@ const drawerClose = ref<{ $el?: HTMLElement } | null>(null)
 
 function openMenu() {
   menuOpen.value = true
-  // After the drawer stops being inert.
-  nextTick(() => drawerClose.value?.$el?.focus())
+  // After the drawer stops being inert. The current page is brought into view:
+  // on a low screen the list scrolls and its end would stay hidden otherwise.
+  nextTick(() => {
+    drawerClose.value?.$el?.focus()
+    document.querySelector('.shell__nav .shell__item--current')?.scrollIntoView({ block: 'nearest' })
+  })
 }
 
 function closeMenu() {
@@ -78,41 +84,53 @@ onKeyStroke('Escape', () => {
   closeMenu()
 })
 
-const groups = [
+type Can = (permission: CmsPermission) => boolean
+
+interface NavItem {
+  label: string
+  icon: string
+  to: string
+  /** Who sees the item; without it, every member. Visibility only: the page and the database decide. */
+  allowed?: (can: Can) => boolean
+}
+
+const only = (permission: CmsPermission) => (can: Can) => can(permission)
+
+/** Content appears once the site declares a type with fields and no route (014, C-103). */
+const hasContent = cmsContent.types.some(type => type.section === 'content')
+
+// The groups of C-130 (024): what the site holds, what it collects, how the
+// CMS itself is run. An empty group is hidden; there are no placeholders.
+const groups: { label: string, items: NavItem[] }[] = [
   {
     label: 'cms.shell.groups.content',
     items: [
       { label: 'cms.shell.nav.pages', icon: 'lucide:file', to: '/admin/pages' },
-      { label: 'cms.shell.nav.content', icon: 'lucide:layers', to: '/admin/content' },
+      { label: 'cms.shell.nav.content', icon: 'lucide:layers', to: '/admin/content', allowed: () => hasContent },
       { label: 'cms.shell.nav.media', icon: 'lucide:image', to: '/admin/media' },
       { label: 'cms.shell.nav.texts', icon: 'lucide:languages', to: '/admin/texts' },
-      { label: 'cms.shell.nav.submissions', icon: 'lucide:inbox', to: '/admin/submissions', permission: 'forms.view' },
     ],
   },
   {
     label: 'cms.shell.groups.website',
     items: [
-      { label: 'cms.shell.nav.analytics', icon: 'lucide:chart-column', to: '/admin/analytics', permission: 'analytics.view' },
-      { label: 'cms.shell.nav.activity', icon: 'lucide:activity', to: '/admin/activity', permission: 'activity.view' },
+      { label: 'cms.shell.nav.submissions', icon: 'lucide:inbox', to: '/admin/submissions', allowed: only('forms.view') },
+      { label: 'cms.shell.nav.analytics', icon: 'lucide:chart-column', to: '/admin/analytics', allowed: only('analytics.view') },
     ],
   },
   {
     label: 'cms.shell.groups.system',
     items: [
-      { label: 'cms.shell.nav.users', icon: 'lucide:users', to: '/admin/users', permission: 'users.manage' },
+      { label: 'cms.shell.nav.languages', icon: 'lucide:globe', to: '/admin/languages', allowed: canSeeLanguages },
+      { label: 'cms.shell.nav.users', icon: 'lucide:users', to: '/admin/users', allowed: only('users.manage') },
+      { label: 'cms.shell.nav.activity', icon: 'lucide:activity', to: '/admin/activity', allowed: only('activity.view') },
+      { label: 'cms.shell.nav.settings', icon: 'lucide:settings', to: '/admin/settings', allowed: only('settings.update') },
     ],
   },
-] as const
+]
 
-/** Content appears once the site declares a type with fields and no route (014, C-103). */
-const hasContent = cmsContent.types.some(type => type.section === 'content')
-
-function visible(item: object) {
-  if ('to' in item && item.to === '/admin/content' && !hasContent) {
-    return false
-  }
-
-  return !('permission' in item) || can(item.permission as CmsPermission)
+function visible(item: NavItem) {
+  return !item.allowed || item.allowed(can)
 }
 
 function isCurrent(path: string) {
@@ -123,21 +141,77 @@ function isCurrent(path: string) {
   return route.path === path || route.path.startsWith(`${path}/`)
 }
 
-async function onLogout() {
-  logoutError.value = ''
-  sessionEnd.signingOutHere(true)
+const loggingOut = ref(false)
+const logoutConfirmOpen = ref(false)
 
-  try {
-    await logout()
-  } catch {
-    // The session is still there, so /admin/login would send the user back.
-    sessionEnd.signingOutHere(false)
-    logoutError.value = t('cms.shell.logoutFailed')
+/**
+ * «Sign out» (024): with unsaved changes of an editor (the Settings form) it
+ * asks first. Nothing is dropped and the leave flag is not set until the
+ * sign-out succeeded: a failed one keeps the page and its changes as they
+ * were, and the button works again. Only that confirmation turns off the
+ * browser's «Leave site?»: other guards of the page (unsaved texts of the
+ * Texts screen) still ask when nobody confirmed anything.
+ */
+function onLogout() {
+  if (loggingOut.value) {
     return
+  }
+
+  if (editorsHaveUnsavedWork()) {
+    logoutConfirmOpen.value = true
+    return
+  }
+
+  void signOut(false)
+}
+
+function confirmLogout() {
+  logoutConfirmOpen.value = false
+  void signOut(true)
+}
+
+// Signed out, but the tab stayed: «Stay» in the browser's «Leave site?» (unsaved
+// texts), and it asks to sign in again (023). The button works again.
+watch(() => sessionEnd.prompt.value, (prompt) => {
+  if (prompt && loggingOut.value) {
+    loggingOut.value = false
+    sessionEnd.signingOutHere(false)
+  }
+})
+
+/** Signed out: what the person confirmed to lose goes with the page. */
+function leaveSignedOut(confirmed: boolean) {
+  if (confirmed) {
+    confirmLeave()
+    discardEditors()
   }
 
   // A full load, not a client navigation (see useAdminSessionEnd).
   sessionEnd.leave()
+}
+
+async function signOut(confirmed: boolean) {
+  logoutError.value = ''
+  loggingOut.value = true
+  sessionEnd.signingOutHere(true, confirmed)
+
+  try {
+    await logout()
+  } catch {
+    if (await sessionEnd.signedOutAnyway()) {
+      // The request failed, but the session is gone from this browser: signed out.
+      leaveSignedOut(confirmed)
+      return
+    }
+
+    // The session is still there, so /admin/login would send the user back.
+    sessionEnd.signingOutHere(false)
+    loggingOut.value = false
+    logoutError.value = t('cms.shell.logoutFailed')
+    return
+  }
+
+  leaveSignedOut(confirmed)
 }
 </script>
 
@@ -224,7 +298,7 @@ async function onLogout() {
             :key="item.label"
           >
             <NuxtLink
-              v-if="'to' in item && visible(item)"
+              v-if="visible(item)"
               :to="item.to"
               class="shell__item"
               :class="{ 'shell__item--current': isCurrent(item.to) }"
@@ -264,51 +338,45 @@ async function onLogout() {
           >
             {{ t('cms.shell.viewSite') }}
           </AdminButton>
+        </div>
+        <div
+          v-if="user"
+          class="shell__account-row"
+        >
+          <NuxtLink
+            to="/admin/account"
+            class="shell__item shell__account"
+            :class="{ 'shell__item--current': isCurrent('/admin/account') }"
+            :aria-current="isCurrent('/admin/account') ? 'page' : undefined"
+            :title="`${accountName} · ${accountRole}`"
+          >
+            <Icon
+              name="lucide:circle-user"
+              aria-hidden="true"
+            />
+            <span class="shell__account-text">
+              <span class="shell__account-name">{{ accountName }}</span>
+              <span class="shell__account-role">{{ accountRole }}</span>
+            </span>
+            <span class="shell__visually-hidden">{{ t('cms.account.title') }}</span>
+          </NuxtLink>
           <AdminButton
+            class="shell__logout"
             type="button"
-            variant="secondary"
+            variant="ghost"
             size="sm"
+            icon-only
+            :aria-label="t('cms.common.logout')"
+            :title="t('cms.common.logout')"
+            :loading="loggingOut"
             @click="onLogout"
           >
-            {{ t('cms.common.logout') }}
+            <Icon
+              name="lucide:log-out"
+              aria-hidden="true"
+            />
           </AdminButton>
         </div>
-        <NuxtLink
-          v-if="can('settings.update')"
-          to="/admin/settings"
-          class="shell__item"
-          :class="{ 'shell__item--current': isCurrent('/admin/settings') }"
-          :aria-current="isCurrent('/admin/settings') ? 'page' : undefined"
-        >
-          <Icon
-            name="lucide:settings"
-            aria-hidden="true"
-          />
-          <span>{{ t('cms.shell.nav.settings') }}</span>
-        </NuxtLink>
-        <NuxtLink
-          v-if="user"
-          to="/admin/account"
-          class="shell__item shell__account"
-          :class="{ 'shell__item--current': isCurrent('/admin/account') }"
-          :aria-current="isCurrent('/admin/account') ? 'page' : undefined"
-          :title="`${accountName} · ${accountRole}`"
-        >
-          <Icon
-            name="lucide:circle-user"
-            aria-hidden="true"
-          />
-          <span class="shell__account-text">
-            <span class="shell__account-name">{{ accountName }}</span>
-            <span class="shell__account-role">{{ accountRole }}</span>
-          </span>
-          <span class="shell__visually-hidden">{{ t('cms.account.title') }}</span>
-          <Icon
-            class="shell__account-chevron"
-            name="lucide:chevron-right"
-            aria-hidden="true"
-          />
-        </NuxtLink>
       </div>
     </aside>
 
@@ -348,14 +416,6 @@ async function onLogout() {
           <div class="shell__locale">
             <AdminLocaleSwitch />
           </div>
-          <AdminButton
-            type="button"
-            variant="ghost"
-            size="sm"
-            @click="onLogout"
-          >
-            {{ t('cms.common.logout') }}
-          </AdminButton>
         </div>
       </header>
       <div class="shell__content">
@@ -371,6 +431,30 @@ async function onLogout() {
       </div>
     </div>
     <AdminToasts />
+    <AdminDialog
+      v-model:open="logoutConfirmOpen"
+      :title="t('cms.shell.logoutUnsaved.title')"
+    >
+      <p class="shell__dialog-text">
+        {{ t('cms.shell.logoutUnsaved.body') }}
+      </p>
+      <template #footer>
+        <AdminButton
+          variant="secondary"
+          size="md"
+          @click="logoutConfirmOpen = false"
+        >
+          {{ t('cms.shell.logoutUnsaved.stay') }}
+        </AdminButton>
+        <AdminButton
+          variant="destructive"
+          size="md"
+          @click="confirmLogout"
+        >
+          {{ t('cms.shell.logoutUnsaved.confirm') }}
+        </AdminButton>
+      </template>
+    </AdminDialog>
     <AdminReloginDialog
       v-if="sessionEnd.showsPrompt.value && reloginPrompt"
       :email="reloginPrompt.email"
@@ -555,10 +639,32 @@ async function onLogout() {
   line-height: var(--cms-type-caption-line);
 }
 
-.shell__item :deep(.shell__account-chevron) {
-  width: var(--cms-space-4);
-  height: var(--cms-space-4);
-  color: var(--cms-neutral-500);
+/* The account and «Sign out» side by side: the link takes the row, the button a fixed square. */
+.shell__account-row {
+  display: flex;
+  align-items: center;
+  gap: var(--cms-space-1);
+  padding-inline-end: var(--cms-space-2);
+}
+
+.shell__account-row .shell__account {
+  flex: 1;
+  min-width: 0;
+}
+
+.shell__logout {
+  flex: none;
+  /* neutral-400 on neutral-900 stays above 4.5:1; the hover matches the items. */
+  color: var(--cms-neutral-400);
+}
+
+.shell__logout:hover:not(:disabled) {
+  background: var(--cms-sidebar-active);
+  color: var(--cms-neutral-0);
+}
+
+.shell__dialog-text {
+  margin: 0;
 }
 
 .shell__main {
@@ -672,8 +778,9 @@ async function onLogout() {
     display: none;
   }
 
-  .shell__drawer-tools :deep(.admin-select__label) {
-    color: var(--cms-neutral-0);
+  /* The language label is grey by default; on the dark drawer it needs light text (a .admin-select--label-inline rule outweighs a plain one). */
+  .shell__drawer-tools :deep(.admin-select--label-inline .admin-select__label) {
+    color: var(--cms-neutral-300);
   }
 
   .shell__drawer-tools {
@@ -685,6 +792,21 @@ async function onLogout() {
 
   .shell__content {
     padding: var(--cms-space-4);
+  }
+}
+
+/*
+ * A low phone (landscape, keyboard): the list keeps a minimum height and the
+ * whole drawer scrolls, instead of the list being squeezed to nothing between
+ * the brand and the footer.
+ */
+@media (max-width: 767px) and (max-height: 560px) {
+  .shell__sidebar {
+    overflow-y: auto;
+  }
+
+  .shell__nav {
+    flex: 1 0 9rem;
   }
 }
 

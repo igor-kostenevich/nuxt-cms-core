@@ -1,8 +1,9 @@
 import { CMS_LOCALE_PATTERN } from '../../src/config'
+import type { CmsPermission } from '../types/auth'
 import type { CmsLanguageInput } from '../types/languages'
 
 /**
- * Languages offered in Settings → Languages: the widespread ones a site of
+ * Languages offered in System → Languages: the widespread ones a site of
  * this kind is likely to need. Any other language is still added by typing
  * its code ("Use code …"). Codes in canonical BCP 47 casing (C-44); the names
  * come from Intl.DisplayNames, so the list is codes only.
@@ -102,4 +103,13 @@ export function searchLanguages(query: string, taken: Iterable<string>, adminLoc
     .filter(({ score }) => score >= 0)
     .sort((a, b) => a.score - b.score || a.option.label.localeCompare(b.option.label, adminLocale))
     .map(({ option }) => option)
+}
+
+/**
+ * Who sees System → Languages (024, C-139): the owner manages them, an admin
+ * sees the list read-only, an editor does not see it. Only visibility: the
+ * actions stay behind `languages.manage` and the database.
+ */
+export function canSeeLanguages(can: (permission: CmsPermission) => boolean): boolean {
+  return can('languages.manage') || can('settings.update')
 }

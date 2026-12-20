@@ -1,64 +1,57 @@
 import { useAsyncData, useRequestEvent } from '#imports'
+import { usePermissions } from '../composables/usePermissions'
 import { useSiteSettings } from '../composables/useSiteSettings'
 import { createSettingsRepository } from '../data/repositories/settings.repository'
-import type { SiteBrandForm, SiteSettings, SiteSettingsForm, SiteSettingsTranslation } from '../types/settings'
+import type { SiteSettingsEditState, SiteSettingsSave } from '../types/settings'
 
 /**
- * Settings for the admin form: the public settings state plus `save`.
+ * The Settings page (024): what it edits, read with the session (hidden
+ * languages too) only for those who may change settings; one save of the
+ * whole form; the owner's analytics switch apart (013).
  *
- * Reading reuses useSiteSettings(), so both share one `cms:site-settings:<locale>`
- * entry (the admin reads the default locale). Saving uses the signed-in client
- * inside the repository, and only when `save` runs.
+ * After a save the public settings state (the site name in the sidebar, the
+ * site itself) is refreshed best effort: its failure is not a failed save.
  */
 export function useAdminSettings() {
   const request = import.meta.server ? useRequestEvent() : undefined
   const repository = createSettingsRepository(request)
-  const { settings, error, ready } = useSiteSettings()
-  // Texts in the other languages (C-82); loaded once, kept by the form.
-  const translationsQuery = useAsyncData('cms:admin-settings-translations', () => repository.listTranslations())
+  const { can } = usePermissions()
+  const { refresh: refreshPublic } = useSiteSettings()
+  const query = useAsyncData<SiteSettingsEditState | null>(
+    'cms:admin-settings',
+    () => can('settings.update') ? repository.getForEdit() : Promise.resolve(null),
+  )
 
-  async function save(next: SiteSettingsForm): Promise<SiteSettings> {
-    const saved = await repository.update(next)
-    settings.value = saved
-    return saved
+  /** Saves the form; returns the new revision. */
+  function save(next: SiteSettingsSave): Promise<number> {
+    return repository.save(next)
   }
 
-  async function saveBrand(next: SiteBrandForm): Promise<SiteSettings> {
-    const saved = await repository.updateBrand(next)
-    settings.value = saved
-    return saved
+  /** Reads the stored settings again, without touching the loaded state (a conflict check, «Load the latest»). */
+  function reload(): Promise<SiteSettingsEditState> {
+    return repository.getForEdit()
   }
 
-  /** The owner's analytics switch (013), saved on its own. */
-  async function saveAnalytics(enabled: boolean): Promise<SiteSettings> {
+  /** The owner's analytics switch (013), saved on its own; returns the stored value. */
+  async function saveAnalytics(enabled: boolean): Promise<boolean> {
     const saved = await repository.setAnalyticsEnabled(enabled)
-    settings.value = saved
-    return saved
+    void refreshSite()
+    return saved.analyticsEnabled
   }
 
-  /** Writes the texts of the languages whose value changed. */
-  async function saveTranslations(next: SiteSettingsTranslation[]): Promise<void> {
-    const stored = translationsQuery.data.value ?? []
-    const changed = next.filter(item =>
-      (stored.find(entry => entry.locale === item.locale)?.siteName ?? '') !== item.siteName.trim())
-
-    for (const item of changed) {
-      await repository.updateTranslation(item)
-    }
-
-    if (changed.length > 0) {
-      await translationsQuery.refresh()
-    }
+  async function refreshSite(): Promise<void> {
+    await refreshPublic().catch(() => undefined)
   }
 
   return {
-    settings,
-    error,
-    ready: Promise.all([ready, translationsQuery]).then(() => undefined),
-    translations: translationsQuery.data,
+    state: query.data,
+    error: query.error,
+    pending: query.pending,
+    refresh: query.refresh,
+    ready: Promise.resolve(query).then(() => undefined),
     save,
-    saveBrand,
+    reload,
     saveAnalytics,
-    saveTranslations,
+    refreshSite,
   }
 }

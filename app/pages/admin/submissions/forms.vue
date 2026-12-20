@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { adminErrorKey } from '../../../admin/error-key'
-import { formName, pageNames } from '../../../admin/forms-view'
-import { useAdminFormsOverview, useAdminFormTexts } from '../../../admin/useAdminForms'
+import { formName, sitePageNames } from '../../../admin/forms-view'
+import { useAdminFormsOverview, useAdminFormTexts, useAdminPageLabels } from '../../../admin/useAdminForms'
 import { useAdminI18n } from '../../../admin/useAdminI18n'
 import { useAdminToast } from '../../../admin/useAdminToast'
 
@@ -23,13 +23,15 @@ const canView = computed(() => can('forms.view'))
 const canManage = computed(() => can('forms.manage'))
 
 const { text, ready: textsReady } = useAdminFormTexts()
+// Page names from cms.content.ts (024); the address stays in the tooltip.
+const pageLabels = useAdminPageLabels()
 const { overview, error, ready, setEnabled } = useAdminFormsOverview(canView)
 const { languages, ready: languagesReady } = useCmsLanguages()
 
 await Promise.all([textsReady, languagesReady, canView.value ? ready : Promise.resolve()])
 
 function sources(paths: string[]) {
-  return pageNames(paths, languages.value.map(language => language.code), t('cms.submissions.homePage')).join(', ')
+  return sitePageNames(paths, languages.value.map(language => language.code), t('cms.submissions.homePage'), pageLabels.value).join(', ')
 }
 
 const dateFormat = computed(() => new Intl.DateTimeFormat(adminLocale.value, { dateStyle: 'medium' }))

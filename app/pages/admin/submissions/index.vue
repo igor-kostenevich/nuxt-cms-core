@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { useDebounceFn } from '@vueuse/core'
 import { adminErrorKey } from '../../../admin/error-key'
-import { formName, pageName, submissionPreview, submissionsCsv } from '../../../admin/forms-view'
+import { formName, sitePageName, submissionPreview, submissionsCsv } from '../../../admin/forms-view'
 import {
   adminForms,
   SUBMISSIONS_PAGE_SIZE,
   useAdminFormTexts,
+  useAdminPageLabels,
   useAdminSubmissionList,
 } from '../../../admin/useAdminForms'
 import { useAdminI18n } from '../../../admin/useAdminI18n'
@@ -67,6 +68,8 @@ function setQuery(changes: Record<string, string | null>) {
 }
 
 const { text, ready: textsReady } = useAdminFormTexts()
+// Page names from cms.content.ts (024); the address stays in the tooltip and the CSV.
+const pageLabels = useAdminPageLabels()
 const list = useAdminSubmissionList(filters, page, canView)
 const { languages, ready: languagesReady } = useCmsLanguages()
 
@@ -116,7 +119,7 @@ const rows = computed(() => list.items.value.map((submission) => {
     unread: submission.readAt === null,
     meta: [
       formsCount > 1 || !adminForms.has(submission.formKey) ? formName(submission.formKey, text) : null,
-      pageName(submission.pagePath, languageCodes.value, t('cms.submissions.homePage')),
+      sitePageName(submission.pagePath, languageCodes.value, t('cms.submissions.homePage'), pageLabels.value),
     ]
       .filter(Boolean)
       .join(' · '),

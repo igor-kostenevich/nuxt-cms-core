@@ -50,9 +50,48 @@ export function pageName(path: string | null, languages: readonly string[], home
   return humanize(decoded)
 }
 
+/**
+ * The page of a path as cms.content.ts declares it (024): without the query,
+ * the fragment, the language prefix and a trailing slash, in lower case
+ * (routes match case-insensitively). `/uk/About/?ref=x#form` → `/about`.
+ */
+export function sitePath(path: string, languages: readonly string[]): string {
+  const segments = path.replace(/[?#].*$/s, '').split('/').filter(Boolean)
+
+  if (segments.length > 0 && languages.includes(segments[0]!)) {
+    segments.shift()
+  }
+
+  return `/${segments.join('/')}`.toLowerCase()
+}
+
+/**
+ * A page the way a person names it (024): the label of the page in
+ * cms.content.ts when the path is one of its pages (`labels`: path → label in
+ * the admin's language), otherwise the name from the address (`pageName`).
+ */
+export function sitePageName(
+  path: string | null,
+  languages: readonly string[],
+  home: string,
+  labels: ReadonlyMap<string, string>,
+): string {
+  if (!path) {
+    return ''
+  }
+
+  const bare = sitePath(path, languages)
+  return labels.get(bare) || pageName(bare, [], home)
+}
+
 /** Distinct page names of a list of paths, in order. */
-export function pageNames(paths: readonly string[], languages: readonly string[], home: string): string[] {
-  return [...new Set(paths.map(path => pageName(path, languages, home)).filter(Boolean))]
+export function sitePageNames(
+  paths: readonly string[],
+  languages: readonly string[],
+  home: string,
+  labels: ReadonlyMap<string, string>,
+): string[] {
+  return [...new Set(paths.map(path => sitePageName(path, languages, home, labels)).filter(Boolean))]
 }
 
 export function formName(formKey: string, text: TextLookup): string {

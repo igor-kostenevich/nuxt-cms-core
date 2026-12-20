@@ -142,6 +142,8 @@
   --cms-sidebar-width: 17rem;
   --cms-sidebar-active: #23282d;
   --cms-shell-bar: var(--cms-space-16);
+  /* A bar of actions pinned to the bottom of a work screen (Settings «Save»); toasts rise above it. */
+  --cms-bottom-bar-height: 56px;
 
   --cms-shadow-sm: 0 1px 1px rgb(0 0 0 / 6%);
   --cms-shadow-md: 0 4px 8px rgb(0 0 0 / 10%);
@@ -173,28 +175,20 @@ body:has(.cms-admin) {
   margin: 0;
 }
 
-/* Cards of Settings groups (AdminSettingsLayout). */
-.cms-admin .settings-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--cms-space-5);
-  padding: var(--cms-space-6);
-  border: var(--cms-border-width) solid var(--cms-border);
-  border-radius: var(--cms-radius-lg);
-  background: var(--cms-card);
+/* A phone: the bottom bar takes two rows (its message, then the buttons). */
+@media (max-width: 479px) {
+  .cms-admin {
+    --cms-bottom-bar-height: 84px;
+  }
 }
 
-.cms-admin .settings-card__title {
-  margin: 0;
-  font-size: var(--cms-type-h3-size);
-  font-weight: var(--cms-type-h3-weight);
-  line-height: var(--cms-type-h3-line);
-}
-
-.cms-admin .settings-card__hint {
-  margin: 0;
-  color: var(--cms-text-secondary);
-  font-size: var(--cms-type-body-small-size);
+/*
+ * A work screen with a bottom bar of actions (.cms-bottom-bar, Settings «Save»):
+ * toasts (AdminToasts, teleported to body) rise above it and never cover it.
+ */
+body:has(.cms-bottom-bar) .admin-toasts {
+  /* Above the bar where it rests on a short page, the screen's padding under it too. */
+  bottom: calc(max(var(--cms-space-6), env(safe-area-inset-bottom)) + var(--cms-bottom-bar-height) + var(--cms-space-2));
 }
 
 /* Disclosures: the browser's triangle is replaced by the chevron of the selects (an <Icon> in the summary). */

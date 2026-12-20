@@ -4,7 +4,7 @@ import { cmsTexts } from '#cms/texts'
 import { contentLabel } from '../../admin/content-label'
 import { editorUrl } from '../../admin/edit-path'
 import { adminErrorKey } from '../../admin/error-key'
-import { displayName } from '../../admin/languages'
+import { canSeeLanguages, displayName } from '../../admin/languages'
 import { buildTextRows, formatCount, hasText, humanize, rowSources, textName, type TextRow, type TextRowsSources } from '../../admin/texts-rows'
 import {
   duplicateOriginals,
@@ -1109,6 +1109,18 @@ const rowKey = (row: TextRow) => screen.keyOf(row.unit) ?? ''
           </div>
         </div>
         <div class="texts__actions">
+          <AdminButton
+            v-if="canSeeLanguages(can)"
+            to="/admin/languages"
+            variant="ghost"
+            size="sm"
+          >
+            <Icon
+              name="lucide:globe"
+              aria-hidden="true"
+            />
+            {{ t('cms.texts.languagesLink') }}
+          </AdminButton>
           <template v-if="canEdit && translationLanguages.length > 0">
             <AdminButton
               variant="ghost"

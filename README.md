@@ -209,6 +209,9 @@ const { settings, pending, error, refresh } = useSiteSettings()
 </script>
 ```
 
+Settings hold the site name, logo, email, phone, a multi-line `address` and `socialLinks` (024). How to show them
+safely, and why the favicon stays in the site's code: [docs/guides/site-settings.md](docs/guides/site-settings.md).
+
 Pages are code-defined: the route and the structure live in the Client Project, and the CMS
 stores only the published content values, addressed by a page `key`. `page` is empty (`undefined`
 while loading, `null` when the page has no published content yet), so the template renders its own

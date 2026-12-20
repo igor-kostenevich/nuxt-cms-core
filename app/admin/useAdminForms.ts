@@ -1,4 +1,5 @@
 import { cmsConfig } from '#cms/config'
+import { cmsContent } from '#cms/content'
 import { cmsForms } from '#cms/forms'
 import { cmsTexts } from '#cms/texts'
 import { computed, type Ref } from 'vue'
@@ -6,7 +7,9 @@ import { refreshNuxtData, useAsyncData, useRequestEvent } from '#imports'
 import { createFormsRepository, type CmsSubmissionFilters } from '../data/repositories/forms.repository'
 import { createSiteTextsRepository } from '../data/repositories/site-texts.repository'
 import type { CmsForm, CmsFormSubmission, CmsSubmissionLocation } from '../types/forms'
+import { contentLabel } from './content-label'
 import type { TextLookup } from './forms-view'
+import { useAdminI18n } from './useAdminI18n'
 
 /**
  * Submissions and forms in the admin (011). Forms come from the code
@@ -21,6 +24,18 @@ const codeTexts = new Map(cmsTexts.map(text => [text.key, text.text]))
 
 function repository() {
   return createFormsRepository(import.meta.server ? useRequestEvent() : undefined)
+}
+
+/**
+ * Names of the site's pages from cms.content.ts in the admin's language, by
+ * path (024): a submission names the page it came from by its label.
+ */
+export function useAdminPageLabels() {
+  const { locale } = useAdminI18n()
+  return computed(() => new Map(cmsContent.pages.flatMap((page) => {
+    const label = contentLabel(page.label, locale.value)
+    return label ? [[page.path.toLowerCase(), label] as const] : []
+  })))
 }
 
 /** Forms declared in the code, by key. */

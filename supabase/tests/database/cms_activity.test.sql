@@ -38,7 +38,7 @@ grant execute on function pg_temp.item_marker(jsonb, text) to authenticated;
 grant execute on function pg_temp.item_publish(jsonb, uuid, text, text) to authenticated;
 grant execute on function pg_temp.item_restore(jsonb, uuid, uuid, boolean, text) to authenticated;
 
-select plan(61);
+select plan(62);
 
 -- Fixture, written as the migration owner -------------------------------------
 
@@ -352,48 +352,84 @@ select results_eq(
 );
 
 -- Settings ---------------------------------------------------------------------------
+-- 024: the form saves through cms_site_settings_save; maintenance_mode stays a
+-- direct write of its own column.
+
+create function pg_temp.save_settings(
+  site_name text,
+  contact_email text default null,
+  address text default null,
+  instagram text default null,
+  translations jsonb default '[]'
+)
+returns bigint
+language sql
+as $f$
+  select public.cms_site_settings_save(
+    (select s.revision from public.cms_site_settings s where s.id = 1),
+    site_name, contact_email, (select s.contact_phone from public.cms_site_settings s where s.id = 1),
+    address, (select s.logo_media_id from public.cms_site_settings s where s.id = 1),
+    -- The other networks as stored: the test does not depend on the links a stack holds.
+    instagram,
+    (select s.facebook_url from public.cms_site_settings s where s.id = 1),
+    (select s.youtube_url from public.cms_site_settings s where s.id = 1),
+    (select s.tiktok_url from public.cms_site_settings s where s.id = 1),
+    (select s.telegram_url from public.cms_site_settings s where s.id = 1),
+    translations
+  )
+$f$;
+
+grant execute on function pg_temp.save_settings(text, text, text, text, jsonb) to authenticated;
 
 select set_config('cms_test.before', pg_temp.total()::text, true);
 
-update public.cms_site_settings
-  set maintenance_mode = not maintenance_mode,
-      contact_email = 'very.long.contact.address.' || repeat('x', 200) || '@example.test'
-  where id = 1;
+select pg_temp.save_settings(
+  'Site 012',
+  'very.long.contact.address.' || repeat('x', 200) || '@example.test',
+  'Main street 1' || chr(10) || 'Kyiv',
+  'https://instagram.com/secret.account'
+);
 
 select is(pg_temp.total(), current_setting('cms_test.before')::integer + 1, 'one save of settings writes one event');
-select is(
-  (select jsonb_array_length(e.details -> 'changes') from pg_temp.last_event() e),
-  2,
-  'the event lists both changed fields'
-);
-select ok(
-  (select e.details::text not like '%example.test%' and e.details::text not like '%xxxx%' from pg_temp.last_event() e),
-  'the contact value is not in the event'
-);
 select results_eq(
   $$ select c ->> 'field', c ? 'from', c ? 'to'
        from pg_temp.last_event() e, jsonb_array_elements(e.details -> 'changes') c
        order by 1 $$,
-  $$ values ('contact_email', false, false), ('maintenance_mode', true, true) $$,
+  $$ values ('address', false, false), ('contact_email', false, false), ('instagram', false, false), ('site_name', false, false) $$,
+  'the event lists the changed fields without values'
+);
+select ok(
+  (select e.details::text not like '%example.test%' and e.details::text not like '%xxxx%'
+     and e.details::text not like '%Kyiv%' and e.details::text not like '%secret%' from pg_temp.last_event() e),
+  'the contact, address and link values are not in the event'
+);
+
+update public.cms_site_settings set maintenance_mode = not maintenance_mode where id = 1;
+select results_eq(
+  $$ select c ->> 'field', c ? 'from', c ? 'to'
+       from pg_temp.last_event() e, jsonb_array_elements(e.details -> 'changes') c
+       order by 1 $$,
+  $$ values ('maintenance_mode', true, true) $$,
   'only maintenance mode carries from / to'
 );
 
+select set_config('cms_test.before', pg_temp.total()::text, true);
+select pg_temp.save_settings(
+  'Site 012',
+  'very.long.contact.address.' || repeat('x', 200) || '@example.test',
+  'Main street 1' || chr(10) || 'Kyiv',
+  'https://instagram.com/secret.account'
+);
 update public.cms_site_settings set maintenance_mode = maintenance_mode where id = 1;
-select is(pg_temp.total(), current_setting('cms_test.before')::integer + 1, 'a save without changes writes nothing');
+select is(pg_temp.total(), current_setting('cms_test.before')::integer, 'a save without changes writes nothing');
 
-update public.cms_site_settings
-  set site_name = repeat('N', 200),
-      logo_media_id = null,
-      favicon_media_id = null
-  where id = 1;
+select pg_temp.save_settings(repeat('N', 200));
 select ok(
   (select e.details::text not like '%NNNN%' from pg_temp.last_event() e),
   'a long site name saves and is not copied into the event'
 );
 
-insert into public.cms_site_settings_translations (locale, site_name)
-  values ('uk', 'Сайт')
-  on conflict (locale) do update set site_name = excluded.site_name;
+select pg_temp.save_settings(repeat('N', 200), translations => '[{"locale": "uk", "site_name": "Сайт", "address": ""}]');
 select results_eq(
   $$ select e.action, e.entity_type, e.locale::text, e.details from pg_temp.last_event() e $$,
   $$ values ('update', 'settings', 'uk', '{"changes": [{"field": "site_name"}]}'::jsonb) $$,
@@ -401,14 +437,15 @@ select results_eq(
 );
 
 select set_config('cms_test.before', pg_temp.total()::text, true);
-insert into public.cms_site_settings_translations (locale, site_name)
-  values ('uk', 'Сайт')
-  on conflict (locale) do update set site_name = excluded.site_name;
+select pg_temp.save_settings(repeat('N', 200), translations => '[{"locale": "uk", "site_name": "Сайт", "address": ""}]');
 select is(pg_temp.total(), current_setting('cms_test.before')::integer, 'saving the same name again writes nothing');
-insert into public.cms_site_settings_translations (locale, site_name)
-  values ('uk', 'Новий сайт')
-  on conflict (locale) do update set site_name = excluded.site_name;
-select is(pg_temp.total(), current_setting('cms_test.before')::integer + 1, 'changing the name writes an event');
+select pg_temp.save_settings(repeat('N', 200), translations => '[{"locale": "uk", "site_name": "Новий сайт", "address": "Київ"}]');
+select is(pg_temp.total(), current_setting('cms_test.before')::integer + 1, 'changing a translation writes one event');
+select results_eq(
+  $$ select c ->> 'field' from pg_temp.last_event() e, jsonb_array_elements(e.details -> 'changes') c order by 1 $$,
+  $$ values ('address'), ('site_name') $$,
+  'the translation event names the name and the address'
+);
 
 -- Forms ------------------------------------------------------------------------------
 

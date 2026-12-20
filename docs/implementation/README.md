@@ -48,7 +48,7 @@
 | 014 | Pages / Content: самостійні записи | 4 | `done` | [014](./014-content.md) |
 | 015 | Users & Access Management | 4 | `done` (2026-12-16; recheck — READY WITH ACCEPTED LIMITATIONS) | [015](./015-users.md) |
 | 023 | Account & Authentication UX | 4 | `done` (2026-12-19; фінальний recheck — READY WITH ACCEPTED LIMITATIONS) | [023](./023-account.md) |
-| 024 | Admin Navigation & Site Settings | 4 | `todo` | — |
+| 024 | Admin Navigation & Site Settings | 4 | `done` (2026-12-20; рев'ю FIX REQUIRED → виправлено → recheck ×4 → фінальний recheck — без блокерів; автор прийняв) | [024](./024-navigation-settings.md) |
 | 025 | Maintenance & Site Availability | 4 | `todo` | — |
 | 021 | SEO та індексація | 4 | `todo` | — |
 | 022 | Dashboard | 4 | `todo` | — |

@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { onClickOutside } from '@vueuse/core'
 import { cmsContent } from '#cms/content'
-import { contentLabel } from '../../../admin/content-label'
-import { adminErrorKey } from '../../../admin/error-key'
-import { ReadinessChangedError, type ReadinessSummary } from '../../../admin/language-readiness'
-import { formatCount, humanize } from '../../../admin/texts-rows'
-import { displayName, languageInput } from '../../../admin/languages'
-import { useAdminI18n } from '../../../admin/useAdminI18n'
-import { useAdminLanguages } from '../../../admin/useAdminLanguages'
-import { useAdminToast } from '../../../admin/useAdminToast'
-import { CmsDataError } from '../../../data/errors'
-import type { CmsReadinessDocument } from '../../../data/repositories/languages.repository'
-import type { CmsLanguage } from '../../../types/languages'
+import { contentLabel } from '../../admin/content-label'
+import { adminErrorKey } from '../../admin/error-key'
+import { ReadinessChangedError, type ReadinessSummary } from '../../admin/language-readiness'
+import { formatCount, humanize } from '../../admin/texts-rows'
+import { canSeeLanguages, displayName, languageInput } from '../../admin/languages'
+import { useAdminI18n } from '../../admin/useAdminI18n'
+import { useAdminLanguages } from '../../admin/useAdminLanguages'
+import { useAdminToast } from '../../admin/useAdminToast'
+import { CmsDataError } from '../../data/errors'
+import type { CmsReadinessDocument } from '../../data/repositories/languages.repository'
+import type { CmsLanguage } from '../../types/languages'
 
 definePageMeta({
   // The Client Project's layouts frame the site, not the admin.
@@ -19,7 +19,7 @@ definePageMeta({
   middleware: ['cms-auth'],
 })
 
-// Settings → Languages (010): one list and one "Add language" button. Every
+// System → Languages (010; its own section since 024, C-139): one list and one "Add language" button. Every
 // action applies at once (one database call, then the list reloads), so there
 // is nothing to save. Rare actions (move, delete) sit in the row menu;
 // explanations are tooltips or appear where they matter (the confirmation,
@@ -44,6 +44,8 @@ const {
 await ready
 
 const canManage = computed(() => can('languages.manage'))
+// The owner manages, an admin sees the list and its readiness, an editor gets an explanation (024).
+const allowed = computed(() => canSeeLanguages(can))
 const toasts = useAdminToast()
 /** The action in flight; one at a time. Only its own control shows it. */
 const busy = ref<string | null>(null)
@@ -165,7 +167,7 @@ type Readiness =
   | { status: 'done', summary: ReadinessSummary }
   | { status: 'error', changed: boolean }
 
-const canSeeReadiness = computed(() => can('languages.manage') || can('pages.publish'))
+const canSeeReadiness = computed(() => allowed.value && (can('languages.manage') || can('pages.publish')))
 const readinessOf = reactive<Record<string, Readiness>>({})
 /** How many documents of the list are shown, per language ("Show more" adds a step). */
 const listed = reactive<Record<string, number>>({})
@@ -409,63 +411,65 @@ async function confirmDelete() {
 </script>
 
 <template>
-  <AdminSettingsLayout :title="t('cms.settings.nav.languages')">
-    <template
-      v-if="canManage && !loadError"
-      #actions
-    >
-      <div
-        ref="addBox"
-        class="lang-add"
-        @keydown.esc.stop.prevent="closeAdd"
-      >
-        <AdminButton
-          class="lang-add__trigger"
-          variant="primary"
-          size="md"
-          aria-haspopup="dialog"
-          :aria-expanded="addOpen"
-          :loading="busy === 'add'"
-          @click="addOpen = !addOpen"
-        >
-          <template #leading>
-            <Icon
-              name="lucide:plus"
-              aria-hidden="true"
-            />
-          </template>
-          {{ t('cms.settings.languages.add') }}
-        </AdminButton>
-        <div
-          v-if="addOpen"
-          class="lang-add__popover"
-          role="dialog"
-          :aria-label="t('cms.settings.languages.add')"
-        >
-          <AdminLanguageCombobox
-            :taken="taken"
-            @pick="addLanguage"
-          />
-        </div>
-      </div>
-    </template>
+  <AdminShell :title="t('cms.shell.nav.languages')">
+    <AdminAlert
+      v-if="!allowed"
+      tone="info"
+      :title="t('cms.languages.noAccess')"
+    />
 
     <AdminAlert
-      v-if="loadError"
+      v-else-if="loadError"
       tone="danger"
       :title="t(adminErrorKey(loadError))"
     />
 
     <template v-else>
-      <AdminAlert
-        v-if="!canManage"
-        tone="info"
-        :title="t('cms.settings.languages.ownerOnly')"
-      />
+      <div class="lang-bar">
+        <AdminAlert
+          v-if="!canManage"
+          class="lang-bar__note"
+          tone="info"
+          :title="t('cms.settings.languages.ownerOnly')"
+        />
+        <div
+          v-else
+          ref="addBox"
+          class="lang-add"
+          @keydown.esc.stop.prevent="closeAdd"
+        >
+          <AdminButton
+            class="lang-add__trigger"
+            variant="primary"
+            size="sm"
+            aria-haspopup="dialog"
+            :aria-expanded="addOpen"
+            :loading="busy === 'add'"
+            @click="addOpen = !addOpen"
+          >
+            <Icon
+              name="lucide:plus"
+              aria-hidden="true"
+            />
+            {{ t('cms.settings.languages.add') }}
+          </AdminButton>
+          <div
+            v-if="addOpen"
+            class="lang-add__popover"
+            role="dialog"
+            :aria-label="t('cms.settings.languages.add')"
+          >
+            <AdminLanguageCombobox
+              :taken="taken"
+              @pick="addLanguage"
+            />
+          </div>
+        </div>
+      </div>
 
       <section
-        class="settings-card lang-card"
-        :aria-label="t('cms.settings.nav.languages')"
+        class="lang-card"
+        :aria-label="t('cms.shell.nav.languages')"
       >
         <ul class="lang-list">
           <li
@@ -737,10 +741,27 @@ async function confirmDelete() {
       </template>
     </AdminDialog>
 
-  </AdminSettingsLayout>
+  </AdminShell>
 </template>
 
 <style scoped>
+.lang-bar {
+  display: flex;
+  max-width: 48rem;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--cms-space-4);
+  margin-bottom: var(--cms-space-4);
+}
+
+.lang-bar__note {
+  flex: 1;
+}
+
+.lang-bar :deep(.admin-button) {
+  gap: var(--cms-space-2);
+}
+
 .lang-add {
   position: relative;
 }
@@ -759,8 +780,11 @@ async function confirmDelete() {
 }
 
 .lang-card {
-  gap: var(--cms-space-4);
+  max-width: 48rem;
   padding: var(--cms-space-2);
+  border: var(--cms-border-width) solid var(--cms-border);
+  border-radius: var(--cms-radius-md);
+  background: var(--cms-card);
 }
 
 .lang-list {

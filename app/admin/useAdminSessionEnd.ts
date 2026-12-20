@@ -89,6 +89,8 @@ const owner = shallowRef<symbol | null>(null)
 const mounted: { id: symbol, context: Context }[] = []
 let stop: (() => void) | null = null
 let signingOut = false
+/** The person confirmed «Sign out without saving» in the CMS's dialog (024). */
+let signOutConfirmed = false
 let unloading = false
 let tabAccount: TabAccount | null = null
 
@@ -184,6 +186,15 @@ function act(context: Context, action: SessionEndAction, otherAccount: boolean) 
   if (action === 'reload') {
     window.location.reload()
   } else if (action === 'signed_out' || action === 'session_ended') {
+    if (action === 'signed_out' && signOutConfirmed) {
+      // «Sign out without saving» confirmed here (AdminShell): also when the
+      // request failed but the SDK dropped the session anyway, the browser
+      // does not ask «Leave site?» a second time. Without that confirmation
+      // the page's own guards (unsaved texts) still ask.
+      confirmLeave()
+      discardEditors()
+    }
+
     window.location.replace(context.loginHref(action))
   }
 
@@ -362,9 +373,23 @@ export function useAdminSessionEnd() {
     }
   })
 
-  /** «Sign out» pressed in this tab: the coming SIGNED_OUT is ours. */
-  function signingOutHere(value: boolean) {
+  /**
+   * «Sign out» pressed in this tab: the coming SIGNED_OUT is ours. `confirmed`:
+   * the person agreed to lose unsaved changes in the CMS's dialog.
+   */
+  function signingOutHere(value: boolean, confirmed = false) {
     signingOut = value
+    signOutConfirmed = value && confirmed
+  }
+
+  /**
+   * After a failed «Sign out»: whether the session is gone all the same (the
+   * SDK drops it locally when the request fails), so this is a sign-out too.
+   * A session that could not be read (an expired token, offline) is not gone:
+   * it is still in the browser and comes back with the network.
+   */
+  async function signedOutAnyway(): Promise<boolean> {
+    return (await confirmSession().catch(() => 'failure')) === 'ended'
   }
 
   /** Leaves the admin after «Sign out» here. */
@@ -444,6 +469,7 @@ export function useAdminSessionEnd() {
     signIn,
     leaveWithoutSaving,
     signingOutHere,
+    signedOutAnyway,
     leave,
   }
 }

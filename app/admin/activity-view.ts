@@ -37,7 +37,11 @@ export interface ActivityRow {
   link: string | null
 }
 
-const SETTINGS_FIELDS = ['site_name', 'contact_email', 'contact_phone', 'logo', 'favicon', 'maintenance_mode', 'analytics_enabled'] as const
+const SETTINGS_FIELDS = [
+  'site_name', 'contact_email', 'contact_phone', 'address', 'logo', 'favicon',
+  'instagram', 'facebook', 'youtube', 'tiktok', 'telegram',
+  'maintenance_mode', 'analytics_enabled',
+] as const
 
 interface SettingsChange {
   field: string
@@ -130,7 +134,7 @@ function settingsRow(event: CmsActivityEvent, lookups: ActivityLookups): Activit
   const changes = settingsChanges(event)
   const link = lookups.can('settings.update')
     ? (changes.length > 0 && changes.every(change => change.field === 'logo' || change.field === 'favicon')
-        ? '/admin/settings/brand'
+        ? '/admin/settings#logo'
         : '/admin/settings')
     : null
 
@@ -285,7 +289,7 @@ export function describeActivity(event: CmsActivityEvent, lookups: ActivityLooku
         title: known
           ? t(`cms.activity.events.language.${event.action}`, { name: label })
           : t('cms.activity.events.unknown', { action: event.action, name: label }),
-        link: '/admin/settings/languages',
+        link: '/admin/languages',
       }
     }
     case 'form': {

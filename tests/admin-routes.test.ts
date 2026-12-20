@@ -80,6 +80,27 @@ describe('findAdminRouteViolations', () => {
     ])
   })
 
+  it('passes the stub routes of Core redirects (024), and only those', () => {
+    const stub = '/pkg/node_modules/nuxt/dist/pages/runtime/component-stub.js'
+    expect(check([
+      { path: '/admin/settings/languages', file: stub },
+      { path: '/admin/elsewhere', file: stub },
+      { path: '/admin/settings/languages', file: `${CLIENT}/admin/settings/languages.vue` },
+    ])).toEqual([
+      'client-route /admin/elsewhere',
+      'client-route /admin/settings/languages',
+    ])
+  })
+
+  it('does not pass a redirect stub that also answers elsewhere (an alias)', () => {
+    const stub = '/pkg/node_modules/nuxt/dist/pages/runtime/component-stub.mjs'
+    expect(check([
+      { path: '/admin/settings/brand', file: stub, alias: '/admin/users' },
+    ])).toEqual([
+      'client-route /admin/settings/brand',
+    ])
+  })
+
   it('builds the full path of nested routes and inherits the gate from a parent', () => {
     expect(check([
       {
