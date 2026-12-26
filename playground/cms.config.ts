@@ -11,4 +11,15 @@ export default defineCmsConfig({
     // The same time zone as the GA4 test property (Admin → Property details).
     timeZone: 'Europe/Kyiv',
   },
+  // Site availability (025): the maintenance page in a language Core has no
+  // texts for. Server-only; Ukrainian and English come from Core.
+  maintenance: {
+    texts: {
+      de: {
+        title: 'Die Website ist vorübergehend nicht erreichbar',
+        description: 'Wir aktualisieren die Website. Bitte schauen Sie später wieder vorbei.',
+        teamLogin: 'Anmeldung für das Team',
+      },
+    },
+  },
 })

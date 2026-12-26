@@ -264,16 +264,18 @@
         "preview": "Preview",
         "exitPreview": "Back to editing",
         "save": "Save draft",
+        "saveShort": "Save",
+        "more": "More actions",
         "publish": "Publish"
       },
       "status": {
         "loading": "Loading…",
-        "unsaved": "Unsaved changes",
+        "unsaved": "Unsaved",
         "saving": "Saving…",
         "draft": "Draft not published",
         "changed": "Has changes",
         "published": "Published",
-        "error": "Not saved",
+        "error": "Save failed",
         "retry": "Retry",
         "readOnly": "Read only",
         "issues": "Issues blocking publish: {count}",
@@ -368,7 +370,7 @@
         "addAfter": "Add an item after this one"
       },
       "lock": {
-        "lockedBy": "{name} has been editing this page since {time}. You can look, but not change it.",
+        "lockedBy": "{name} has been editing since {time}. You can only view this page.",
         "someone": "Someone",
         "stale": "Their session looks inactive.",
         "forceUnlock": "Take over editing",
@@ -467,7 +469,7 @@
         "structureImage": "The image, focal point and \"decorative\" are set in {code} for every language. Here you translate the alt text.",
         "structureShort": "Changed in {code}",
         "bannerTitle": "Translation {code}",
-        "bannerBody": "Texts, link labels and alt texts are translated here. Structure, images and links are changed in {code}.",
+        "bannerBody": "Texts, link labels and alt texts are translated here. Structure, images and link targets change in {code}.",
         "onlyUntranslated": "Only untranslated ({count})",
         "allTranslated": "All translated",
         "hiddenOnSite": "hidden on the site",
@@ -1745,6 +1747,42 @@
     },
     "languages": {
       "noAccess": "Site languages are available to the owner and administrators."
+    },
+    "maintenance": {
+      "section": "Visitor access",
+      "status": {
+        "open": "Site is open",
+        "closed": "Site is temporarily closed"
+      },
+      "tip": "Published content may stay reachable through direct links. Keep in drafts what you are not ready to show.",
+      "close": "Temporarily close site",
+      "open": "Reopen site",
+      "preview": "What visitors will see",
+      "newTab": "(opens in a new tab)",
+      "previewSaved": "Shows saved settings",
+      "dialog": {
+        "close": {
+          "title": "Temporarily close the site?",
+          "body": "Visitors will see a temporary unavailability message. Forms will stop accepting submissions. You and your team can keep working on the site.",
+          "seo": "A long closure may affect how the site appears in Google.",
+          "confirm": "Close site"
+        },
+        "open": {
+          "title": "Reopen the site?",
+          "body": "Published pages will be available to visitors again.",
+          "confirm": "Reopen site"
+        }
+      },
+      "toast": {
+        "closed": "Site closed to visitors. The update may take a few seconds.",
+        "opened": "Site is open again. The update may take a few seconds."
+      },
+      "banner": "Site is closed to visitors",
+      "bannerShort": "Site closed",
+      "bannerOpen": "Reopen site",
+      "bannerOpenShort": "Reopen",
+      "editorBadge": "Site closed",
+      "editorBadgeHint": "Site is closed to visitors"
     }
   }
 }

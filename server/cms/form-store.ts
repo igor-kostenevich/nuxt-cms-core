@@ -12,10 +12,11 @@ import { getCmsServiceClient, readCmsSecret } from './supabase'
 /**
  * `created` is a new row (the route runs `cms:forms:submitted`); `duplicate` is
  * a retry of the same sending that is already stored. Both answer `ok`.
+ * `maintenance`: the site is closed for visitors (025); nothing is stored.
  */
 export type CmsFormStoreResult =
   | { status: 'created', submissionId: string }
-  | { status: 'duplicate' | 'token_reused' | 'rate_limited' | 'disabled' | 'unavailable' }
+  | { status: 'duplicate' | 'token_reused' | 'rate_limited' | 'disabled' | 'maintenance' | 'unavailable' }
 
 /** Window of the limits in SQL (`window_seconds`), for logging once per window. */
 const LIMIT_WINDOW_MS = 600_000
@@ -87,6 +88,7 @@ export async function storeCmsFormSubmission(input: CmsFormStoreInput): Promise<
     case 'token_reused':
     case 'rate_limited':
     case 'disabled':
+    case 'maintenance':
       return { status }
     default:
       return { status: 'unavailable' }

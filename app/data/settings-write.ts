@@ -51,3 +51,8 @@ export function toSaveArgs(next: SiteSettingsSave): SiteSettingsSaveArgs {
 export interface SiteAnalyticsWrite {
   analytics_enabled: boolean
 }
+
+/** Visitor access of the site (025): written alone, outside the Settings form and its revision. */
+export interface SiteMaintenanceWrite {
+  maintenance_mode: boolean
+}

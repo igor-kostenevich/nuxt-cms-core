@@ -31,6 +31,12 @@ export type {
 } from './analytics'
 export type { CmsLinkResolver } from '../primitives/locale'
 export type { CmsFocalPoint, CmsImageValue, CmsMedia, CmsMediaMap } from './media'
+// Site availability (025): contexts of the server hooks cms:maintenance:*.
+export type {
+  CmsMaintenanceLocaleContext,
+  CmsMaintenanceRenderContext,
+  CmsMaintenanceRequestContext,
+} from './maintenance'
 // Site settings (024): what useSiteSettings() returns.
 export type { CmsSocialLink, CmsSocialNetwork, SiteSettings } from './settings'
 export type {

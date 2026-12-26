@@ -9,7 +9,7 @@ import {
 } from '../../types/settings'
 import { CmsDataError } from '../errors'
 import { MEDIA_COLUMNS, toCmsMedia, type MediaRow } from '../media-row'
-import { SOCIAL_COLUMNS, toSaveArgs, type SaveArgs, type SiteAnalyticsWrite } from '../settings-write'
+import { SOCIAL_COLUMNS, toSaveArgs, type SaveArgs, type SiteAnalyticsWrite, type SiteMaintenanceWrite } from '../settings-write'
 import { createSupabaseStorage } from '../storage/supabase-storage'
 import { getSupabaseClient, toCmsDataError } from '../supabase'
 
@@ -211,5 +211,53 @@ export function createSettingsRepository(request?: H3Event) {
     return toSiteSettings(data)
   }
 
-  return { get, getForEdit, save, setAnalyticsEnabled }
+  /**
+   * Whether the site is closed for visitors (025), read anonymously: the
+   * maintenance gate of the server. Throws CmsDataError when it cannot be read
+   * (the gate then decides, see server/cms/maintenance/flag.ts).
+   */
+  async function getMaintenanceMode(signal?: AbortSignal): Promise<boolean> {
+    let query = getSupabaseClient().from(TABLE).select('maintenance_mode').eq('id', ROW_ID)
+
+    if (signal) {
+      query = query.abortSignal(signal)
+    }
+
+    const { data, error } = await query.single<{ maintenance_mode: boolean }>()
+
+    if (error) {
+      throw toCmsDataError(error, 'Failed to read the maintenance flag')
+    }
+
+    return data.maintenance_mode === true
+  }
+
+  /**
+   * Closes or opens the site for visitors (025): sets the value, not a toggle,
+   * so a repeated confirmation writes the same value and logs no new event.
+   * Owner and admin (`settings.update`); returns the stored value.
+   */
+  async function setMaintenanceMode(enabled: boolean): Promise<boolean> {
+    const { getSupabaseAuthClient } = await import('../supabase-auth')
+    const values: SiteMaintenanceWrite = { maintenance_mode: enabled }
+    const { data, error } = await getSupabaseAuthClient(request)
+      .from(TABLE)
+      .update(values)
+      .eq('id', ROW_ID)
+      .select('maintenance_mode')
+      .single<{ maintenance_mode: boolean }>()
+
+    if (error) {
+      // The row exists and client roles cannot delete it: zero rows means the policy refused.
+      if (error.code === 'PGRST116') {
+        throw new CmsDataError('permission_denied', 'Failed to change the visitor access of the site.')
+      }
+
+      throw toCmsDataError(error, 'Failed to change the visitor access of the site')
+    }
+
+    return data.maintenance_mode === true
+  }
+
+  return { get, getForEdit, save, setAnalyticsEnabled, getMaintenanceMode, setMaintenanceMode }
 }

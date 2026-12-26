@@ -38,6 +38,7 @@ describe('storeCmsFormSubmission', () => {
       ['rate_limited', 'rate_limited'],
       ['form_limited', 'rate_limited'],
       ['disabled', 'disabled'],
+      ['maintenance', 'maintenance'],
       ['something_new', 'unavailable'],
     ]) {
       response = { data: [{ status, submission_id: null }], error: null }

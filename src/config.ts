@@ -55,6 +55,37 @@ export interface CmsConfig {
      */
     exclude?: string[]
   }
+  /**
+   * The page visitors see while the site is closed (025). Server-only: these
+   * values never reach the browser bundle.
+   */
+  maintenance?: {
+    /**
+     * Texts per language code, e.g. `{ de: { title, description, teamLogin } }`.
+     * Core has Ukrainian and English; a text left out comes from Core when Core
+     * has the language. A language without a full set shows the default
+     * language of the site, then English.
+     */
+    texts?: CmsMaintenanceTexts
+  }
+}
+
+/** Texts of the maintenance page in one language. Limits: 120 / 500 / 60 characters. */
+export interface CmsMaintenanceText {
+  title?: string
+  description?: string
+  teamLogin?: string
+}
+
+export type CmsMaintenanceTexts = Record<string, CmsMaintenanceText>
+
+/** Languages whose maintenance texts Core ships (server/cms/maintenance/texts.ts holds them). */
+export const CMS_MAINTENANCE_CORE_LOCALES = ['uk', 'en'] as const
+
+export const CMS_MAINTENANCE_TEXT_LIMITS: Record<keyof CmsMaintenanceText, number> = {
+  title: 120,
+  description: 500,
+  teamLogin: 60,
 }
 
 export type CmsAnalyticsConsentMode = 'required' | 'not-required'
@@ -150,6 +181,8 @@ export interface CmsConfigResolution {
   config: ResolvedCmsConfig
   /** Keys left out of the result, with the reason, for a build-time warning. */
   ignored: { key: string, reason: 'unknown' | 'type' | 'format' }[]
+  /** Server-only values (025): kept out of `config`, which ships to the browser. */
+  server: { maintenanceTexts: CmsMaintenanceTexts }
 }
 
 /**
@@ -164,9 +197,85 @@ export interface CmsConfigResolution {
  */
 export function resolveCmsConfig(config?: CmsConfig): CmsConfigResolution {
   const ignored: CmsConfigResolution['ignored'] = []
-  const resolved = mergeLevel(defaultCmsConfig, config, '', ignored) as unknown as ResolvedCmsConfig
+  const { maintenance, ...shipped } = isPlainObject(config) ? config : {} as CmsConfig
+  const resolved = mergeLevel(defaultCmsConfig, shipped, '', ignored) as unknown as ResolvedCmsConfig
+  const maintenanceTexts = resolveMaintenanceTexts(maintenance, ignored)
 
-  return { config: resolved, ignored }
+  return { config: resolved, ignored, server: { maintenanceTexts } }
+}
+
+/**
+ * `maintenance.texts` (025): language codes of the `cms_locale` format, known
+ * text keys, non-empty strings within the limits. Anything else is left out
+ * with a warning; the rest of a language stays.
+ */
+function resolveMaintenanceTexts(input: unknown, ignored: CmsConfigResolution['ignored']): CmsMaintenanceTexts {
+  const result: CmsMaintenanceTexts = {}
+
+  if (input === undefined) {
+    return result
+  }
+
+  if (!isPlainObject(input)) {
+    ignored.push({ key: 'maintenance', reason: 'type' })
+    return result
+  }
+
+  for (const [key, value] of Object.entries(input)) {
+    if (key !== 'texts') {
+      ignored.push({ key: `maintenance.${key}`, reason: 'unknown' })
+      continue
+    }
+
+    if (value === undefined) {
+      continue
+    }
+
+    if (!isPlainObject(value)) {
+      ignored.push({ key: 'maintenance.texts', reason: 'type' })
+      continue
+    }
+
+    for (const [locale, texts] of Object.entries(value)) {
+      const path = `maintenance.texts.${locale}`
+
+      if (!CMS_LOCALE_PATTERN.test(locale)) {
+        ignored.push({ key: path, reason: 'format' })
+        continue
+      }
+
+      if (!isPlainObject(texts)) {
+        ignored.push({ key: path, reason: 'type' })
+        continue
+      }
+
+      const set: CmsMaintenanceText = {}
+
+      for (const [name, text] of Object.entries(texts)) {
+        if (!Object.hasOwn(CMS_MAINTENANCE_TEXT_LIMITS, name)) {
+          ignored.push({ key: `${path}.${name}`, reason: 'unknown' })
+          continue
+        }
+
+        const trimmed = typeof text === 'string' ? text.trim() : ''
+        const limit = CMS_MAINTENANCE_TEXT_LIMITS[name as keyof CmsMaintenanceText]
+
+        if (typeof text !== 'string') {
+          ignored.push({ key: `${path}.${name}`, reason: 'type' })
+        } else if (trimmed === '' || trimmed.length > limit) {
+          ignored.push({ key: `${path}.${name}`, reason: 'format' })
+        } else {
+          set[name as keyof CmsMaintenanceText] = trimmed
+        }
+      }
+
+      if (Object.keys(set).length > 0) {
+        result[locale] = set
+      }
+    }
+  }
+
+  return result
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

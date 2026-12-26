@@ -218,7 +218,7 @@ join auth.users u on u.id = l.user_id;
 
 ### EM-LOCK-01 — Інший користувач уже редагує
 **Кроки:** A: owner відкриває `/admin/edit/`. B: admin відкриває ту саму сторінку.
-**Очікувано:** у B банер «owner@example.com редагує цю сторінку від HH:MM», поля не редагуються,
+**Очікувано:** у B банер «owner@example.com редагує сторінку з HH:MM», поля не редагуються,
 Save / Publish вимкнені.
 **E2E:** так (два browser context).
 

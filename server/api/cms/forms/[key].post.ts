@@ -1,10 +1,11 @@
 import { cmsForms } from '#cms/forms'
 import { CMS_LOCALE_PATTERN } from '../../../../src/config'
-import { defineEventHandler, getRequestHeader, getRequestWebStream, getRouterParam, setResponseStatus, type H3Event } from 'h3'
+import { defineEventHandler, getRequestHeader, getRequestWebStream, getRouterParam, setResponseHeader, setResponseStatus, type H3Event } from 'h3'
 import { validateCmsForm } from '../../../../app/primitives/form-validation'
 import type { CmsFormError } from '../../../../app/types/forms'
 import { parseClientAddressSource, resolveClientAddress, type CmsClientAddressSource } from '../../../cms/client-address'
 import { cmsFormStoreReady, storeCmsFormSubmission } from '../../../cms/form-store'
+import { MAINTENANCE_RETRY_AFTER } from '../../../cms/maintenance/gate'
 import {
   cleanHookErrors,
   cleanPagePath,
@@ -25,9 +26,12 @@ import {
  * Answers `{ status }`, with `errors` when the values are refused:
  *   ok 200 · invalid 422 · unknown_form 404 · disabled 403 · rate_limited 429
  *   too_large 413 · bad_request 400 · unavailable 503
+ *   maintenance 503 + Retry-After: the site is closed for visitors (025);
+ *   decided by the database, not by the gate's cached flag, so a submission
+ *   right after the site reopens is never refused.
  */
 
-type Status = 'ok' | 'invalid' | 'unknown_form' | 'disabled' | 'rate_limited' | 'too_large' | 'bad_request' | 'unavailable'
+type Status = 'ok' | 'invalid' | 'unknown_form' | 'disabled' | 'rate_limited' | 'too_large' | 'bad_request' | 'maintenance' | 'unavailable'
 
 const HTTP_STATUS: Record<Status, number> = {
   ok: 200,
@@ -37,6 +41,7 @@ const HTTP_STATUS: Record<Status, number> = {
   rate_limited: 429,
   too_large: 413,
   bad_request: 400,
+  maintenance: 503,
   unavailable: 503,
 }
 
@@ -194,6 +199,9 @@ export default defineEventHandler(async (event) => {
       return answer(event, 'ok')
     case 'token_reused':
       return answer(event, 'invalid', [{ field: '_form', code: 'resubmit' }])
+    case 'maintenance':
+      setResponseHeader(event, 'retry-after', MAINTENANCE_RETRY_AFTER)
+      return answer(event, 'maintenance')
     default:
       return answer(event, result.status)
   }

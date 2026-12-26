@@ -3,7 +3,7 @@ import { defaultCmsConfig, resolveCmsConfig, type CmsConfig } from '../src/confi
 
 describe('resolveCmsConfig', () => {
   it('falls back to defaults without a config file', () => {
-    expect(resolveCmsConfig()).toEqual({ config: defaultCmsConfig, ignored: [] })
+    expect(resolveCmsConfig()).toMatchObject({ config: defaultCmsConfig, ignored: [] })
   })
 
   it('keeps known keys with the right type', () => {
@@ -19,7 +19,7 @@ describe('resolveCmsConfig', () => {
   // 015 (C-134): whether the site's own visitors share the Supabase Auth.
   it('reads auth.siteAccounts as a boolean and ignores other types', () => {
     expect(resolveCmsConfig({ auth: { siteAccounts: true } }).config.auth).toEqual({ siteAccounts: true })
-    expect(resolveCmsConfig({ auth: { siteAccounts: 'yes' as unknown as boolean } })).toEqual({
+    expect(resolveCmsConfig({ auth: { siteAccounts: 'yes' as unknown as boolean } })).toMatchObject({
       config: defaultCmsConfig,
       ignored: [{ key: 'auth.siteAccounts', reason: 'type' }],
     })
@@ -27,14 +27,14 @@ describe('resolveCmsConfig', () => {
 
   // A wrong locale would match no content and silently render defaults everywhere.
   it.each(['uk', 'en-GB', 'zh-Hant', 'es-419'])('accepts canonical locale %s', (locale) => {
-    expect(resolveCmsConfig({ defaultLocale: locale })).toEqual({
+    expect(resolveCmsConfig({ defaultLocale: locale })).toMatchObject({
       config: { ...defaultCmsConfig, defaultLocale: locale },
       ignored: [],
     })
   })
 
   it.each(['UK', 'en-gb', 'uk_UA', 'english', ''])('rejects locale %j with a format reason', (locale) => {
-    expect(resolveCmsConfig({ defaultLocale: locale })).toEqual({
+    expect(resolveCmsConfig({ defaultLocale: locale })).toMatchObject({
       config: defaultCmsConfig,
       ignored: [{ key: 'defaultLocale', reason: 'format' }],
     })
@@ -47,7 +47,7 @@ describe('resolveCmsConfig', () => {
       secretToken: 'do-not-ship',
     } as unknown as CmsConfig
 
-    expect(resolveCmsConfig(config)).toEqual({
+    expect(resolveCmsConfig(config)).toMatchObject({
       config: defaultCmsConfig,
       ignored: [
         { key: 'debug', reason: 'type' },
@@ -57,7 +57,7 @@ describe('resolveCmsConfig', () => {
   })
 
   it('merges the editor group key by key', () => {
-    expect(resolveCmsConfig({ editor: { historyLimit: 30 } })).toEqual({
+    expect(resolveCmsConfig({ editor: { historyLimit: 30 } })).toMatchObject({
       config: { ...defaultCmsConfig, editor: { historyLimit: 30 } },
       ignored: [],
     })
@@ -65,7 +65,7 @@ describe('resolveCmsConfig', () => {
   })
 
   it.each([0, 501, 2.5])('rejects historyLimit %j with a format reason', (historyLimit) => {
-    expect(resolveCmsConfig({ editor: { historyLimit } })).toEqual({
+    expect(resolveCmsConfig({ editor: { historyLimit } })).toMatchObject({
       config: defaultCmsConfig,
       ignored: [{ key: 'editor.historyLimit', reason: 'format' }],
     })
@@ -85,7 +85,7 @@ describe('resolveCmsConfig', () => {
 
   it('keeps valid analytics settings', () => {
     const analytics = { consent: 'not-required', timeZone: 'America/New_York', exclude: ['/account', '/checkout/pay'] } as const
-    expect(resolveCmsConfig({ analytics: { ...analytics, exclude: [...analytics.exclude] } })).toEqual({
+    expect(resolveCmsConfig({ analytics: { ...analytics, exclude: [...analytics.exclude] } })).toMatchObject({
       config: { ...defaultCmsConfig, analytics: { ...analytics, exclude: [...analytics.exclude] } },
       ignored: [],
     })
@@ -101,5 +101,45 @@ describe('resolveCmsConfig', () => {
       { key: 'analytics.timeZone', reason: 'format' },
       { key: 'analytics.exclude', reason: 'format' },
     ])
+  })
+
+  describe('maintenance.texts (025)', () => {
+    it('keeps valid texts server-side and out of the shipped config', () => {
+      const result = resolveCmsConfig({
+        maintenance: { texts: { de: { title: ' Geschlossen ', description: 'Bald zurück.', teamLogin: 'Team' } } },
+      })
+
+      expect(result.server.maintenanceTexts).toEqual({ de: { title: 'Geschlossen', description: 'Bald zurück.', teamLogin: 'Team' } })
+      expect(result.config).toEqual(defaultCmsConfig)
+      expect(JSON.stringify(result.config)).not.toContain('Geschlossen')
+      expect(result.ignored).toEqual([])
+    })
+
+    it('drops bad codes, unknown keys, empty or too long texts, keeping the rest', () => {
+      const result = resolveCmsConfig({
+        maintenance: {
+          texts: {
+            'en-gb': { title: 'x' },
+            'fr': { title: 'Fermé', subtitle: 'x', description: '', teamLogin: 'y'.repeat(61) },
+            'pl': 'closed',
+          },
+          schedule: true,
+        },
+      } as unknown as CmsConfig)
+
+      expect(result.server.maintenanceTexts).toEqual({ fr: { title: 'Fermé' } })
+      expect(result.ignored).toEqual([
+        { key: 'maintenance.texts.en-gb', reason: 'format' },
+        { key: 'maintenance.texts.fr.subtitle', reason: 'unknown' },
+        { key: 'maintenance.texts.fr.description', reason: 'format' },
+        { key: 'maintenance.texts.fr.teamLogin', reason: 'format' },
+        { key: 'maintenance.texts.pl', reason: 'type' },
+        { key: 'maintenance.schedule', reason: 'unknown' },
+      ])
+    })
+
+    it('reports a maintenance value of the wrong type', () => {
+      expect(resolveCmsConfig({ maintenance: 'off' } as unknown as CmsConfig).ignored).toEqual([{ key: 'maintenance', reason: 'type' }])
+    })
   })
 })

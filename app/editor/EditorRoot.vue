@@ -351,6 +351,7 @@ useEventListener(window, 'blur', () => {
 // ── Layout ────────────────────────────────────────────────────────────
 
 // The bar grows with the lock banner; panels below it read the height.
+const root = useTemplateRef<HTMLElement>('root')
 const bar = useTemplateRef<HTMLElement>('bar')
 const barHeight = ref(64)
 
@@ -378,6 +379,7 @@ function retryLoad() {
 
 <template>
   <div
+    ref="root"
     class="cms-edit"
     :class="{
       'cms-edit--preview': view.preview.value,
@@ -454,9 +456,12 @@ function retryLoad() {
       </div>
     </div>
 
+    <!-- Inside this root, not <body>: the root is a stacking context (position: fixed), so only there
+         does the toolbar with its open menus stay above the dimming of the page. -->
     <OverlayLayer
       v-if="engine.status.value === 'ready' && !view.preview.value"
       :highlight="highlightOn"
+      :layer="root"
     />
     <EditorToasts />
     <EditorDialog />

@@ -17,11 +17,13 @@ export type CmsFormStatus = 'idle' | 'sending' | 'sent' | 'error'
  *                 a new one with the same values;
  *   disabled      the owner turned the form off;
  *   rate_limited  too many sendings from this visitor, try later;
+ *   maintenance   the site is closed for visitors (025); nothing was stored,
+ *                 the values stay; nothing is retried by itself;
  *   unavailable   the server could not store it (no secret key, backend down);
  *   network       no answer; sending again is safe (the same sending is not stored twice);
  *   unknown_form  the form is not in cms.forms.ts.
  */
-export type CmsFormProblem = 'invalid' | 'disabled' | 'rate_limited' | 'unavailable' | 'network' | 'unknown_form'
+export type CmsFormProblem = 'invalid' | 'disabled' | 'rate_limited' | 'maintenance' | 'unavailable' | 'network' | 'unknown_form'
 
 const forms = new Map(cmsForms.map(form => [form.key, form]))
 
@@ -161,7 +163,7 @@ export function useCmsForm<Values extends Record<string, string | boolean> = Rec
       const data = (cause as { data?: { status?: string, errors?: CmsFormError[] } }).data
       const reason = data?.status
 
-      if (reason === 'invalid' || reason === 'disabled' || reason === 'rate_limited' || reason === 'unknown_form') {
+      if (reason === 'invalid' || reason === 'disabled' || reason === 'rate_limited' || reason === 'maintenance' || reason === 'unknown_form') {
         // Refused values were not stored: the next press is a new sending
         // (after `resubmit` the old token is spent; reusing it would be refused again).
         if (reason === 'invalid') {

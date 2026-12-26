@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, useTemplateRef } from 'vue'
-import { onClickOutside } from '@vueuse/core'
+import { onClickOutside, useEventListener } from '@vueuse/core'
 import { awaitingAdmin } from '../admin/publish-access'
 import { useAdminI18n } from '../admin/useAdminI18n'
+import { useAdminSiteAccess } from '../admin/useAdminSiteAccess'
 import { useAdminToast } from '../admin/useAdminToast'
 import { isAdminPath } from '../auth/paths'
 import { useEditor } from './inject'
@@ -32,6 +33,23 @@ const isMac = import.meta.client && /Mac|iPhone|iPad/.test(navigator.platform)
 const mod = isMac ? '⌘' : 'Ctrl+'
 
 const canPublish = computed(() => can('pages.publish'))
+
+// The site is closed for visitors (025): a mark only; it is reopened from the
+// admin. On narrow screens the text folds into the button, a tap explains it.
+// Read again on a return to the tab, as the banner of the admin does.
+const siteAccess = useAdminSiteAccess()
+const siteClosed = siteAccess.closed
+useEventListener(() => window, 'focus', () => void siteAccess.reload())
+useEventListener(() => document, 'visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    void siteAccess.reload()
+  }
+})
+const closedOpen = ref(false)
+const closedBox = useTemplateRef<HTMLElement>('closedBox')
+onClickOutside(closedBox, () => {
+  closedOpen.value = false
+})
 const toasts = useAdminToast()
 
 /** Takes the entry off the site; Edit Mode stays open on it, now a draft with Publish to put it back. */
@@ -90,6 +108,13 @@ const status = computed<{ text: string, tone: StatusTone }>(() => {
   return { text: t('cms.editor.status.published'), tone: 'success' }
 })
 
+const statusOpen = ref(false)
+const statusBox = useTemplateRef<HTMLElement>('statusBox')
+
+onClickOutside(statusBox, () => {
+  statusOpen.value = false
+})
+
 /** Announced to screen readers: only outcomes, not every keystroke's "Unsaved". */
 const announcement = computed(() => status.value.tone === 'error' || engine.saveStatus.value === 'saved'
   ? status.value.text
@@ -121,6 +146,8 @@ function issueText(issue: (typeof engine.issues.value)[number]) {
   const name = issue.label ?? issue.key
   return t(`cms.editor.issues.${issue.kind}`, { name })
 }
+
+const issuesLabel = computed(() => t('cms.editor.status.issues', { count: engine.issues.value.length }))
 
 function goToIssue(fieldId: string) {
   issuesOpen.value = false
@@ -162,6 +189,42 @@ function closePages() {
 function openPage(path: string) {
   pagesOpen.value = false
   void session.goTo(path)
+}
+
+// ── More (phones only: the toggle is hidden where the actions fit in the row) ──
+
+const moreOpen = ref(false)
+const moreBox = useTemplateRef<HTMLElement>('moreBox')
+
+onClickOutside(moreBox, () => {
+  moreOpen.value = false
+})
+
+async function toggleMore() {
+  moreOpen.value = !moreOpen.value
+
+  if (moreOpen.value) {
+    await nextTick()
+    moreBox.value?.querySelector<HTMLElement>('.tb-more__list button:not(:disabled)')?.focus()
+  }
+}
+
+/** Esc closes an open menu and stays there; otherwise it goes on to Edit Mode. */
+function closeMore(event: KeyboardEvent) {
+  if (!moreOpen.value) {
+    return
+  }
+
+  event.stopPropagation()
+  moreOpen.value = false
+  moreBox.value?.querySelector<HTMLElement>('.tb-more__toggle')?.focus()
+}
+
+/** An action taken from the menu closes it. */
+function onMoreClick(event: MouseEvent) {
+  if ((event.target as HTMLElement | null)?.closest('button')) {
+    moreOpen.value = false
+  }
 }
 
 // ── Actions ───────────────────────────────────────────────────────────
@@ -222,6 +285,7 @@ async function discard() {
       <AdminButton
         variant="secondary"
         size="md"
+        class="tb-square-narrow"
         @click="session.exit()"
       >
         <template #leading>
@@ -232,6 +296,37 @@ async function discard() {
         </template>
         <span class="tb-label">{{ t('cms.editor.toolbar.exit') }}</span>
       </AdminButton>
+      <div
+        v-if="siteClosed"
+        ref="closedBox"
+        class="tb-closed"
+        @keydown.esc.stop="closedOpen = false"
+      >
+        <button
+          type="button"
+          class="tb-closed__button"
+          :aria-expanded="closedOpen"
+          :aria-controls="`${uid}-closed`"
+          :aria-label="t('cms.maintenance.editorBadgeHint')"
+          @click="closedOpen = !closedOpen"
+        >
+          <Icon
+            name="lucide:triangle-alert"
+            aria-hidden="true"
+          />
+          <span
+            class="tb-closed__text"
+            aria-hidden="true"
+          >{{ t('cms.maintenance.editorBadge') }}</span>
+        </button>
+        <p
+          v-if="closedOpen"
+          :id="`${uid}-closed`"
+          class="tb-popover tb-closed__hint"
+        >
+          {{ t('cms.maintenance.editorBadgeHint') }}
+        </p>
+      </div>
     </div>
 
     <div class="toolbar__center">
@@ -286,6 +381,7 @@ async function discard() {
         >
           <Icon
             name="lucide:globe"
+            class="tb-page__icon"
             aria-hidden="true"
           />
           <span class="tb-page__title">{{ title }}</span>
@@ -321,155 +417,231 @@ async function discard() {
         </ul>
       </div>
 
-      <LocaleSwitcher v-if="!unbound" />
+      <LocaleSwitcher
+        v-if="!unbound"
+        class="tb-locales"
+      />
 
-      <span
-        class="tb-status"
-        :class="`tb-status--${status.tone}`"
-      >
+      <!-- Where the work stands: in the middle of one row, at the start of the second row of a narrow bar. -->
+      <div class="tb-state">
         <span
-          class="tb-status__dot"
-          aria-hidden="true"
-        />
-        <span class="tb-status__text">{{ status.text }}</span>
-      </span>
-      <span
-        class="ed-visually-hidden"
-        role="status"
-      >{{ announcement }}</span>
-      <AdminButton
-        v-if="status.tone === 'error'"
-        variant="link"
-        size="sm"
-        @click="session.save()"
-      >
-        {{ t('cms.editor.status.retry') }}
-      </AdminButton>
-
-      <div
-        v-if="engine.issues.value.length > 0"
-        ref="issuesBox"
-        class="issues"
-        @keydown.esc.stop="issuesOpen = false"
-      >
-        <button
-          type="button"
-          class="tb-issues"
-          :aria-expanded="issuesOpen"
-          :aria-controls="`${uid}-issues`"
-          @click="issuesOpen = !issuesOpen"
+          class="tb-status"
+          :class="`tb-status--${status.tone}`"
         >
-          <Icon
-            name="lucide:circle-alert"
+          <span
+            class="tb-status__dot"
             aria-hidden="true"
           />
-          {{ t('cms.editor.status.issues', { count: engine.issues.value.length }) }}
-        </button>
-        <ul
-          v-if="issuesOpen"
-          :id="`${uid}-issues`"
-          class="tb-popover issues__list"
+          <span class="tb-status__text">{{ status.text }}</span>
+        </span>
+        <!-- A phone has room for the dot only: a tap says what it means. -->
+        <div
+          ref="statusBox"
+          class="tb-status-m"
+          @keydown.esc.stop="statusOpen = false"
         >
-          <li
-            v-for="issue in engine.issues.value"
-            :key="`${issue.fieldId}-${issue.kind}`"
+          <button
+            type="button"
+            class="tb-status-m__button"
+            :class="`tb-status--${status.tone}`"
+            :aria-expanded="statusOpen"
+            :aria-controls="`${uid}-status`"
+            :aria-label="status.text"
+            @click="statusOpen = !statusOpen"
           >
-            <button
-              type="button"
-              class="pages__item"
-              @click="goToIssue(issue.fieldId)"
+            <span
+              class="tb-status__dot"
+              aria-hidden="true"
+            />
+          </button>
+          <p
+            v-if="statusOpen"
+            :id="`${uid}-status`"
+            class="tb-popover tb-status-m__hint"
+          >
+            {{ status.text }}
+          </p>
+        </div>
+        <span
+          class="ed-visually-hidden"
+          role="status"
+        >{{ announcement }}</span>
+        <AdminButton
+          v-if="status.tone === 'error'"
+          variant="link"
+          size="sm"
+          @click="session.save()"
+        >
+          {{ t('cms.editor.status.retry') }}
+        </AdminButton>
+
+        <div
+          v-if="engine.issues.value.length > 0"
+          ref="issuesBox"
+          class="issues"
+          @keydown.esc.stop="issuesOpen = false"
+        >
+          <button
+            type="button"
+            class="tb-issues"
+            :aria-expanded="issuesOpen"
+            :aria-controls="`${uid}-issues`"
+            :aria-label="issuesLabel"
+            @click="issuesOpen = !issuesOpen"
+          >
+            <Icon
+              name="lucide:circle-alert"
+              aria-hidden="true"
+            />
+            <span class="tb-issues__text">{{ issuesLabel }}</span>
+            <span
+              class="tb-issues__count"
+              aria-hidden="true"
+            >{{ engine.issues.value.length }}</span>
+          </button>
+          <ul
+            v-if="issuesOpen"
+            :id="`${uid}-issues`"
+            class="tb-popover issues__list"
+          >
+            <li
+              v-for="issue in engine.issues.value"
+              :key="`${issue.fieldId}-${issue.kind}`"
             >
-              {{ issueText(issue) }}
-            </button>
-          </li>
-        </ul>
+              <button
+                type="button"
+                class="pages__item"
+                @click="goToIssue(issue.fieldId)"
+              >
+                {{ issueText(issue) }}
+              </button>
+            </li>
+          </ul>
+        </div>
       </div>
     </div>
 
     <div class="toolbar__end">
-      <!-- Deleting is for an entry that is not on the site: with one on the site the button is
-           there but off, and the tooltip says why. -->
-      <span
-        v-if="entry && can('pages.publish')"
-        class="tb-delete-wrap"
-        :title="engine.removable.value ? t('cms.editor.remove.label') : t('cms.editor.remove.unavailable')"
+      <!-- Secondary actions: in the row on wider screens, behind «⋯» on a phone, where Save and
+           Publish would not fit next to them. -->
+      <div
+        ref="moreBox"
+        class="tb-more"
+        :class="{ 'tb-more--open': moreOpen }"
+        @keydown.esc="closeMore"
       >
         <AdminButton
           variant="secondary"
           size="md"
           icon-only
-          class="tb-delete"
-          :disabled="!engine.removable.value"
-          :aria-label="t('cms.editor.remove.label')"
-          :loading="engine.removing.value"
-          data-test="entry-delete"
-          @click="removeEntry"
+          class="tb-more__toggle"
+          :title="t('cms.editor.toolbar.more')"
+          :aria-label="t('cms.editor.toolbar.more')"
+          :aria-expanded="moreOpen"
+          :aria-controls="`${uid}-more`"
+          @click="toggleMore"
         >
           <Icon
-            name="lucide:trash-2"
+            name="lucide:ellipsis"
             aria-hidden="true"
           />
         </AdminButton>
-      </span>
-      <AdminButton
-        variant="secondary"
-        size="md"
-        icon-only
-        :disabled="unbound || engine.status.value !== 'ready'"
-        :title="t('cms.editor.toolbar.history')"
-        :aria-label="t('cms.editor.toolbar.history')"
-        data-history-toggle
-        @click="session.historyOpen.value = true"
-      >
-        <Icon
-          name="lucide:history"
-          aria-hidden="true"
-        />
-      </AdminButton>
-      <AdminButton
-        variant="secondary"
-        size="md"
-        icon-only
-        class="tb-toggle"
-        :aria-pressed="view.highlight.value"
-        :title="`${t('cms.editor.toolbar.highlight')} (Alt)`"
-        :aria-label="t('cms.editor.toolbar.highlight')"
-        @click="view.highlight.value = !view.highlight.value"
-      >
-        <Icon
-          :name="view.highlight.value ? 'lucide:scan-eye' : 'lucide:scan'"
-          aria-hidden="true"
-        />
-      </AdminButton>
-      <AdminButton
-        variant="secondary"
-        size="md"
-        data-preview-enter
-        :aria-label="t('cms.editor.toolbar.preview')"
-        @click="togglePreview"
-      >
-        <template #leading>
-          <Icon
-            name="lucide:eye"
-            aria-hidden="true"
-          />
-        </template>
-        <span class="tb-label">{{ t('cms.editor.toolbar.preview') }}</span>
-      </AdminButton>
-      <AdminButton
-        v-if="engine.dirty.value && !engine.readOnly.value"
-        variant="ghost"
-        size="md"
-        icon-only
-        :title="t('cms.editor.discard.title')"
-        :aria-label="t('cms.editor.discard.title')"
-        @click="discard"
-      >
-        <Icon
-          name="lucide:rotate-ccw"
-          aria-hidden="true"
-        />
-      </AdminButton>
+        <div
+          :id="`${uid}-more`"
+          class="tb-more__list"
+          @click="onMoreClick"
+        >
+          <!-- Deleting is for an entry that is not on the site: with one on the site the button is
+               there but off, and the tooltip says why. -->
+          <span
+            v-if="entry && can('pages.publish')"
+            class="tb-delete-wrap"
+            :title="engine.removable.value ? t('cms.editor.remove.label') : t('cms.editor.remove.unavailable')"
+          >
+            <AdminButton
+              variant="secondary"
+              size="md"
+              class="tb-delete tb-square"
+              :disabled="!engine.removable.value"
+              :loading="engine.removing.value"
+              data-test="entry-delete"
+              @click="removeEntry"
+            >
+              <template #leading>
+                <Icon
+                  name="lucide:trash-2"
+                  aria-hidden="true"
+                />
+              </template>
+              <span class="tb-more-text">{{ t('cms.editor.remove.label') }}</span>
+            </AdminButton>
+          </span>
+          <AdminButton
+            variant="secondary"
+            size="md"
+            class="tb-square"
+            :disabled="unbound || engine.status.value !== 'ready'"
+            :title="t('cms.editor.toolbar.history')"
+            data-history-toggle
+            @click="session.historyOpen.value = true"
+          >
+            <template #leading>
+              <Icon
+                name="lucide:history"
+                aria-hidden="true"
+              />
+            </template>
+            <span class="tb-more-text">{{ t('cms.editor.toolbar.history') }}</span>
+          </AdminButton>
+          <AdminButton
+            variant="secondary"
+            size="md"
+            class="tb-toggle tb-square"
+            :aria-pressed="view.highlight.value"
+            :title="`${t('cms.editor.toolbar.highlight')} (Alt)`"
+            @click="view.highlight.value = !view.highlight.value"
+          >
+            <template #leading>
+              <Icon
+                :name="view.highlight.value ? 'lucide:scan-eye' : 'lucide:scan'"
+                aria-hidden="true"
+              />
+            </template>
+            <span class="tb-more-text">{{ t('cms.editor.toolbar.highlight') }}</span>
+          </AdminButton>
+          <AdminButton
+            variant="secondary"
+            size="md"
+            class="tb-square-narrow"
+            data-preview-enter
+            @click="togglePreview"
+          >
+            <template #leading>
+              <Icon
+                name="lucide:eye"
+                aria-hidden="true"
+              />
+            </template>
+            <span class="tb-label">{{ t('cms.editor.toolbar.preview') }}</span>
+          </AdminButton>
+          <AdminButton
+            v-if="engine.dirty.value && !engine.readOnly.value"
+            variant="ghost"
+            size="md"
+            class="tb-square"
+            :title="t('cms.editor.discard.title')"
+            @click="discard"
+          >
+            <template #leading>
+              <Icon
+                name="lucide:rotate-ccw"
+                aria-hidden="true"
+              />
+            </template>
+            <span class="tb-more-text">{{ t('cms.editor.discard.title') }}</span>
+          </AdminButton>
+        </div>
+      </div>
       <AdminButton
         :variant="canPublish ? 'secondary' : 'primary'"
         size="md"
@@ -478,7 +650,8 @@ async function discard() {
         :title="`${t('cms.editor.toolbar.save')} (${mod}S)`"
         @click="session.save()"
       >
-        {{ t('cms.editor.toolbar.save') }}
+        <span class="tb-save-full">{{ t('cms.editor.toolbar.save') }}</span>
+        <span class="tb-save-short">{{ t('cms.editor.toolbar.saveShort') }}</span>
       </AdminButton>
       <!-- On the site with nothing newer to publish: the action is taking it off the site. -->
       <AdminButton
@@ -593,7 +766,7 @@ async function discard() {
   display: inline-flex;
   align-items: center;
   gap: var(--cms-space-2);
-  max-width: 260px;
+  max-width: min(260px, 100%);
   height: var(--cms-control-md);
   padding: 0 var(--cms-space-3);
   border: var(--cms-border-width) solid var(--cms-border);
@@ -615,6 +788,7 @@ async function discard() {
   white-space: nowrap;
 }
 
+.tb-page__icon,
 .tb-page__chevron {
   flex: none;
   color: var(--cms-text-secondary);
@@ -683,6 +857,45 @@ async function discard() {
   white-space: nowrap;
 }
 
+.tb-closed {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.tb-closed__button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cms-space-1);
+  height: var(--cms-control-md);
+  padding: 0 var(--cms-space-2);
+  border: var(--cms-border-width) solid var(--cms-warning-border, var(--cms-warning));
+  border-radius: var(--cms-radius-sm);
+  background: var(--cms-warning-subtle);
+  color: var(--cms-warning);
+  font: inherit;
+  font-size: var(--cms-type-body-small-size);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tb-closed__button:focus-visible {
+  outline: 2px solid var(--cms-ring);
+  outline-offset: 2px;
+}
+
+.tb-closed__hint {
+  inset-inline-start: 0;
+  width: max-content;
+  min-width: 0;
+  max-width: 16rem;
+  margin: 0;
+  padding: var(--cms-space-2) var(--cms-space-3);
+  font-size: var(--cms-type-body-small-size);
+  white-space: normal;
+}
+
 .tb-awaiting {
   position: relative;
   display: inline-flex;
@@ -700,7 +913,7 @@ async function discard() {
   border-radius: var(--cms-radius-sm);
 }
 
-/* Who publishes: read by assistive technology always, shown on hover and keyboard focus. */
+/* Who publishes: read by assistive technology always, shown on hover, focus and a tap. */
 .tb-awaiting__hint {
   position: absolute;
   inset-block-start: calc(100% + 6px);
@@ -720,8 +933,9 @@ async function discard() {
   opacity: 0;
 }
 
+/* :focus, not :focus-visible: a tap on a touch screen focuses it without a visible focus. */
 .tb-awaiting:hover .tb-awaiting__hint,
-.tb-awaiting:focus-visible .tb-awaiting__hint {
+.tb-awaiting:focus .tb-awaiting__hint {
   clip-path: none;
   opacity: 1;
 }
@@ -729,6 +943,39 @@ async function discard() {
 .tb-status__text {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.tb-status-m {
+  display: none;
+}
+
+.tb-status-m__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--cms-control-sm);
+  height: var(--cms-control-md);
+  padding: 0;
+  border: 0;
+  border-radius: var(--cms-radius-sm);
+  background: transparent;
+  cursor: pointer;
+}
+
+.tb-status-m__button:focus-visible {
+  outline: none;
+  box-shadow: var(--cms-focus-ring);
+}
+
+.tb-status-m__button .tb-status__dot {
+  width: 10px;
+  height: 10px;
+}
+
+.tb-status-m__hint {
+  margin: 0;
+  padding: var(--cms-space-2) var(--cms-space-3);
+  font-size: var(--cms-type-body-small-size);
 }
 
 .tb-status__dot {
@@ -801,10 +1048,63 @@ async function discard() {
   border-radius: var(--cms-radius-full);
 }
 
+.tb-state {
+  display: flex;
+  align-items: center;
+  gap: var(--cms-space-3);
+  min-width: 0;
+}
+
+/* In one row only the page title, the state text and the issues label give way. */
+.tb-group,
+.tb-locales {
+  flex: none;
+}
+
+.tb-issues {
+  max-width: 100%;
+}
+
+.tb-issues__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Icon buttons whose name is text for assistive technology (and for the phone menu). */
+.tb-square {
+  width: var(--cms-control-md);
+  gap: 0;
+  padding-inline: 0;
+}
+
+.tb-save-short,
+.tb-issues__count {
+  display: none;
+}
+
+.tb-more-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* In the row the menu has no box of its own: its actions are items of the bar. */
+.tb-more,
+.tb-more__list {
+  display: contents;
+}
+
+.tb-more__toggle {
+  display: none;
+}
+
 /* Labels leave the screen, not the accessibility tree. */
 @media (max-width: 1100px) {
-  .tb-label,
-  .tb-status__text {
+  .tb-label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -812,20 +1112,226 @@ async function discard() {
     clip-path: inset(50%);
     white-space: nowrap;
   }
+
+  .tb-square-narrow {
+    width: var(--cms-control-md);
+    gap: 0;
+    padding-inline: 0;
+  }
 }
 
-@media (max-width: 760px) {
+/*
+ * Two rows below 1440 px: one row there would cut the page title and the state
+ * to a letter or two (Ukrainian labels, an entry with unsaved changes): where you are on top — exit, the closed-site mark, undo, page,
+ * language; what to do below — the state of the work, then the actions.
+ */
+@media (max-width: 1439px) {
   .toolbar {
-    gap: var(--cms-space-2);
-    padding-inline: var(--cms-space-3);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: var(--cms-space-2);
+    row-gap: 0;
   }
 
-  .tb-divider {
-    display: none;
+  /* The line break between the rows; its height is the gap between them. */
+  .toolbar::after {
+    content: "";
+    order: 5;
+    flex-basis: 100%;
+    height: var(--cms-space-2);
+  }
+
+  .toolbar__center {
+    display: contents;
+  }
+
+  .toolbar__start { order: 1; }
+  .tb-group { order: 2; }
+  .tb-divider { display: none; }
+
+  .pages {
+    order: 3;
+    flex: 1 1 0;
   }
 
   .tb-page {
-    max-width: 140px;
+    max-width: 100%;
+  }
+
+  .tb-locales { order: 4; }
+
+  .tb-state {
+    order: 6;
+    flex: 1 1 0;
+  }
+
+  /* The state text takes what is left and never pushes the actions to a third row. */
+  .tb-status {
+    flex: 1 1 auto;
+  }
+
+  .tb-status__text {
+    flex: 1 1 auto;
+    width: 0;
+  }
+
+  .toolbar__end {
+    order: 7;
+    flex: none;
+    margin-inline-start: auto;
+  }
+}
+
+/* A phone: the closed-site mark is an icon (a tap explains it), secondary actions go behind «⋯», Save is short. */
+@media (max-width: 560px) {
+  .toolbar {
+    position: relative;
+    column-gap: 6px;
+    padding-inline: max(var(--cms-space-3), env(safe-area-inset-left)) max(var(--cms-space-3), env(safe-area-inset-right));
+  }
+
+  .toolbar__start,
+  .toolbar__end,
+  .tb-group {
+    gap: 6px;
+  }
+
+  .tb-closed__text,
+  .tb-status__text,
+  .tb-issues__text,
+  .tb-save-full {
+    display: none;
+  }
+
+  .tb-issues__count,
+  .tb-save-short {
+    display: inline;
+  }
+
+  .tb-closed__button {
+    justify-content: center;
+    width: var(--cms-control-md);
+    padding: 0;
+  }
+
+  .tb-issues {
+    min-height: var(--cms-control-md);
+  }
+
+  /* The state is a dot with an explanation on tap (.tb-status-m). */
+  .tb-status {
+    display: none;
+  }
+
+  .tb-status-m {
+    display: inline-flex;
+  }
+
+  /* The page title takes the room of the decorative globe. */
+  .tb-page {
+    padding-inline: var(--cms-space-2);
+  }
+
+  .tb-page__icon {
+    display: none;
+  }
+
+  /* Popovers open under the whole bar, not off the edge of a narrow screen. */
+  .tb-closed,
+  .tb-status-m,
+  .pages,
+  .issues,
+  .tb-locales {
+    position: static;
+  }
+
+  .tb-popover,
+  .tb-locales :deep(.locales__list) {
+    inset-inline: var(--cms-space-3);
+    min-width: 0;
+  }
+
+  .tb-closed__hint {
+    width: auto;
+    max-width: none;
+  }
+
+  .tb-more {
+    display: block;
+  }
+
+  .tb-more__toggle {
+    display: inline-flex;
+  }
+
+  .tb-more__list {
+    display: none;
+  }
+
+  .tb-more--open .tb-more__list {
+    position: absolute;
+    top: calc(100% + var(--cms-space-1));
+    inset-inline: var(--cms-space-3);
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    padding: var(--cms-space-1);
+    background: var(--cms-card);
+    border: var(--cms-border-width) solid var(--cms-border);
+    border-radius: var(--cms-radius-lg);
+    box-shadow: var(--cms-shadow-overlay);
+  }
+
+  .tb-more--open .tb-delete-wrap {
+    display: flex;
+  }
+
+  .tb-more--open .tb-more__list .admin-button {
+    justify-content: flex-start;
+    width: 100%;
+    height: 44px;
+    gap: var(--cms-space-2);
+    padding-inline: var(--cms-space-3);
+    border-color: transparent;
+    background: transparent;
+  }
+
+  .tb-more--open .tb-more__list .admin-button:hover:not(:disabled) {
+    background: var(--cms-surface-hover);
+  }
+
+  .tb-more--open .tb-more-text,
+  .tb-more--open .tb-label {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+}
+
+/* The page title gives way on the narrowest phones; the button keeps its name from `title`. */
+/* The narrowest phones: no room for a title; the globe names the button again, actions sit closer. */
+@media (max-width: 359px) {
+  .tb-page__title {
+    display: none;
+  }
+
+  .tb-page__icon {
+    display: inline-block;
+  }
+
+  .toolbar {
+    column-gap: var(--cms-space-1);
+  }
+
+  .toolbar__end {
+    gap: var(--cms-space-1);
+  }
+
+  .toolbar__end > .admin-button {
+    padding-inline: var(--cms-space-3);
   }
 }
 </style>

@@ -16,6 +16,7 @@ import { normalizeSocialUrl } from '../../../admin/social-links'
 import { useAdminI18n } from '../../../admin/useAdminI18n'
 import { useAdminLanguages } from '../../../admin/useAdminLanguages'
 import { useAdminSettings } from '../../../admin/useAdminSettings'
+import { useAdminSiteAccess } from '../../../admin/useAdminSiteAccess'
 import { useAdminToast } from '../../../admin/useAdminToast'
 import { useAdminUnsavedGuard } from '../../../admin/useAdminUnsavedGuard'
 import { useAdminValidation } from '../../../admin/useAdminValidation'
@@ -489,6 +490,9 @@ async function loadFresh() {
 // ── Analytics (013): the owner's, at once, apart from the form ───────────
 
 const canManageAnalytics = computed(() => can('analytics.manage'))
+// Visitor access (025): an action of its own, outside the form — it neither
+// saves nor resets unsaved fields and does not move the revision.
+const siteAccess = useAdminSiteAccess()
 // Without a measurement ID nothing is collected anyway: no switch without an effect (C-132).
 const trackingConfigured = Boolean((useRuntimeConfig().public.cms as { analyticsMeasurementId?: string } | undefined)?.analyticsMeasurementId)
 const analyticsEnabled = ref(true)
@@ -824,6 +828,56 @@ const locked = computed(() => saving.value || reloading.value || paused.value)
         />
       </AdminSettingsSection>
 
+      <AdminSettingsSection
+        id="visitor-access"
+        :title="t('cms.maintenance.section')"
+      >
+        <div class="site-access">
+          <p
+            class="site-access__status"
+            :class="{ 'site-access__status--closed': siteAccess.closed.value }"
+          >
+            <Icon
+              :name="siteAccess.closed.value ? 'lucide:circle-pause' : 'lucide:circle-check'"
+              aria-hidden="true"
+            />
+            <span>{{ t(siteAccess.closed.value ? 'cms.maintenance.status.closed' : 'cms.maintenance.status.open') }}</span>
+            <AdminInfoTip
+              :label="t('cms.maintenance.section')"
+              :text="t('cms.maintenance.tip')"
+            />
+          </p>
+          <div class="site-access__actions">
+            <AdminButton
+              :variant="siteAccess.closed.value ? 'primary' : 'secondary'"
+              size="sm"
+              @click="siteAccess.request(siteAccess.closed.value ? 'open' : 'close')"
+            >
+              {{ t(siteAccess.closed.value ? 'cms.maintenance.open' : 'cms.maintenance.close') }}
+            </AdminButton>
+            <a
+              class="site-access__preview"
+              href="/api/cms/maintenance/preview"
+              target="_blank"
+              rel="noopener"
+            >
+              {{ t('cms.maintenance.preview') }}
+              <Icon
+                name="lucide:external-link"
+                aria-hidden="true"
+              />
+              <span class="site-access__hidden">{{ t('cms.maintenance.newTab') }}</span>
+            </a>
+          </div>
+          <p
+            v-if="dirty"
+            class="site-access__saved"
+          >
+            {{ t('cms.maintenance.previewSaved') }}
+          </p>
+        </div>
+      </AdminSettingsSection>
+
       <div
         v-if="dirty || saving"
         class="settings__bar cms-bottom-bar"
@@ -918,6 +972,54 @@ const locked = computed(() => saving.value || reloading.value || paused.value)
   max-width: 52rem;
   /* The page's full height, so the bar below keeps its place at the bottom. */
   min-height: 100%;
+}
+
+.site-access {
+  display: grid;
+  gap: var(--cms-space-2);
+}
+
+.site-access__status {
+  display: flex;
+  align-items: center;
+  gap: var(--cms-space-2);
+  margin: 0;
+  color: var(--cms-success-text);
+  font-weight: 600;
+}
+
+.site-access__status--closed {
+  color: var(--cms-warning);
+}
+
+.site-access__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cms-space-2) var(--cms-space-4);
+}
+
+.site-access__preview {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cms-space-1);
+  color: var(--cms-primary);
+  font-size: var(--cms-type-body-small-size);
+}
+
+.site-access__saved {
+  margin: 0;
+  color: var(--cms-text-secondary);
+  font-size: var(--cms-type-body-small-size);
+}
+
+.site-access__hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .settings > :deep(.admin-alert) {

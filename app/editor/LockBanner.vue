@@ -109,6 +109,7 @@ async function takeOver() {
 <style scoped>
 .lock-banner {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--cms-space-3);
   padding: var(--cms-space-2) var(--cms-space-5);
@@ -124,9 +125,20 @@ async function takeOver() {
   color: var(--cms-warning);
 }
 
+/* On a phone the action goes under the text instead of squeezing it into a column. */
 .lock-banner__text {
-  flex: 1;
+  flex: 1 1 16rem;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* A phone: less padding and smaller type, so the banners leave room for the page. */
+@media (max-width: 560px) {
+  .lock-banner {
+    gap: var(--cms-space-2);
+    padding: var(--cms-space-2) var(--cms-space-3);
+    font-size: var(--cms-type-body-small-size);
+    line-height: var(--cms-type-body-small-line);
+  }
 }
 </style>

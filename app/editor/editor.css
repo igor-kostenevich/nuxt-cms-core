@@ -14,12 +14,16 @@
 .cms-edit,
 .cms-editor-ui {
   --cms-edit-bar: 64px;
-  /* Layers above the Client page, which may use any z-index of its own. */
-  --cms-edit-z-overlay: 2147482000;
-  --cms-edit-z-bar: 2147482500;
-  --cms-edit-z-drawer: 2147482600;
-  --cms-edit-z-pill: 2147483000;
-  --cms-edit-z-toast: 2147483100;
+  /*
+   * Layers above the Client page, which may use any z-index of its own. Six
+   * significant digits at most: the CSS minifier of the build rounds longer
+   * numbers, and 2147482000 … 2147483100 all became 2147480000 — one layer.
+   */
+  --cms-edit-z-overlay: 2147440000;
+  --cms-edit-z-bar: 2147450000;
+  --cms-edit-z-drawer: 2147460000;
+  --cms-edit-z-pill: 2147470000;
+  --cms-edit-z-toast: 2147480000;
   --cms-edit-dim: color-mix(in srgb, var(--cms-neutral-900) 38%, transparent);
   --cms-edit-outline: color-mix(in srgb, var(--cms-primary) 70%, var(--cms-neutral-0));
 }

@@ -37,7 +37,7 @@ watch([remaining, engine.translating], ([count, translating]) => {
     />
     <span class="locale-banner__text">
       <strong>{{ t('cms.editor.locale.bannerTitle', { code }) }}.</strong>
-      {{ t('cms.editor.locale.bannerBody', { code: defaultCode }) }}
+      <span class="locale-banner__body">{{ t('cms.editor.locale.bannerBody', { code: defaultCode }) }}</span>
     </span>
     <button
       v-if="props.filter"
@@ -61,6 +61,7 @@ watch([remaining, engine.translating], ([count, translating]) => {
 <style scoped>
 .locale-banner {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--cms-space-3);
   padding: var(--cms-space-2) var(--cms-space-5);
@@ -71,8 +72,9 @@ watch([remaining, engine.translating], ([count, translating]) => {
   line-height: var(--cms-type-body-small-line);
 }
 
+/* On a phone the filter goes under the text instead of squeezing it into a column. */
 .locale-banner__text {
-  flex: 1;
+  flex: 1 1 16rem;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -119,5 +121,27 @@ watch([remaining, engine.translating], ([count, translating]) => {
 .locale-banner strong {
   color: var(--cms-foreground);
   font-weight: 600;
+}
+
+/*
+ * A phone: less padding and smaller type, and the mode with its filter in one
+ * line — the explanation stays on wider screens (Edit Mode ignores changes a
+ * translation cannot hold anyway), so the banners leave room for the page.
+ */
+@media (max-width: 560px) {
+  .locale-banner__body {
+    display: none;
+  }
+
+  .locale-banner__text {
+    flex-basis: auto;
+  }
+
+  .locale-banner {
+    gap: var(--cms-space-2);
+    padding: var(--cms-space-2) var(--cms-space-3);
+    font-size: var(--cms-type-body-small-size);
+    line-height: var(--cms-type-body-small-line);
+  }
 }
 </style>

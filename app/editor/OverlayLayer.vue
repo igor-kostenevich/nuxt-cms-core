@@ -21,6 +21,11 @@ import ItemControls from './panels/ItemControls.vue'
 const props = defineProps<{
   /** Dim what is not editable; outlines show either way. */
   highlight: boolean
+  /**
+   * Where to teleport, when not the host's layer: Edit Mode passes its own
+   * root, so the toolbar and its open menus stay above the dimming.
+   */
+  layer?: HTMLElement | null
 }>()
 
 /** Re-run the occlusion hit-test this often even when nothing moved (a menu opening). */
@@ -427,8 +432,10 @@ function boxStyle(box: Box, pad = PAD) {
   }
 }
 
-// Teleported into the host's layer: <body>, or the dialog of a modal host.
-const layer = inject(EDITOR_LAYER, 'body')
+// Teleported into the host's layer: <body>, or the dialog of a modal host —
+// unless the host passes its own element (Edit Mode, see `layer`).
+const hostLayer = inject(EDITOR_LAYER, 'body')
+const layer = computed(() => props.layer ?? hostLayer)
 </script>
 
 <template>

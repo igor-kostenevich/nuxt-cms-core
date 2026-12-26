@@ -384,6 +384,7 @@ async function signOut(confirmed: boolean) {
       class="shell__main"
       :inert="pageHidden || undefined"
     >
+      <AdminSiteClosedBanner />
       <header class="shell__header">
         <AdminButton
           ref="menuButton"
@@ -431,6 +432,7 @@ async function signOut(confirmed: boolean) {
       </div>
     </div>
     <AdminToasts />
+    <AdminSiteAccessDialog />
     <AdminDialog
       v-model:open="logoutConfirmOpen"
       :title="t('cms.shell.logoutUnsaved.title')"

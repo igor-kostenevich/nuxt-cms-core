@@ -71,4 +71,22 @@ describe('useCmsForm', () => {
     expect(await contact.submit()).toBe(true)
     expect(sent[1]!.token).toBe(sent[0]!.token)
   })
+
+  it('reports a closed site (025), keeps the values and retries nothing by itself', async () => {
+    const contact = useCmsForm('contact')
+    contact.values.name = 'Olena'
+    await Promise.resolve()
+
+    answers = [{ ok: false, data: { status: 'maintenance' } }, { ok: true }]
+
+    expect(await contact.submit()).toBe(false)
+    expect(contact.problem.value).toBe('maintenance')
+    expect(contact.status.value).toBe('error')
+    expect(contact.values.name).toBe('Olena')
+    expect(sent).toHaveLength(1)
+
+    // After the site reopens the visitor presses Send: the same values are stored.
+    expect(await contact.submit()).toBe(true)
+    expect(sent[1]!.values).toEqual({ name: 'Olena' })
+  })
 })

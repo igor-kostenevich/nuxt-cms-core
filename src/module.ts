@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto'
-import { readFileSync, realpathSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { addTemplate, addTypeTemplate, addVitePlugin, createResolver, defineNuxtModule, useLogger } from '@nuxt/kit'
 import type { NuxtPage } from '@nuxt/schema'
+import type { Nitro } from 'nitropack/types'
 import { loadConfig } from 'c12'
 import { adminCssPlugin } from './admin-css'
 import { ADMIN_GATE, findAdminRouteViolations, formatAdminRouteViolations } from './admin-routes'
-import { resolveCmsConfig, type CmsConfig, type CmsRuntimeConfig } from './config'
+import { CMS_MAINTENANCE_CORE_LOCALES, resolveCmsConfig, type CmsConfig, type CmsMaintenanceTexts, type CmsRuntimeConfig } from './config'
 import { MAX_FIELDS, MAX_FORMS, MAX_TEXT_LENGTH, resolveCmsForms, type CmsFormsIgnoredReason } from './forms'
 import { resolveCmsTexts } from './texts'
 import { resolveCmsContent, type CmsContentIgnoredReason } from './content'
@@ -82,7 +83,7 @@ export default defineNuxtModule({
       cwd: nuxt.options.rootDir,
     })
 
-    const { config: cmsConfig, ignored } = resolveCmsConfig(config)
+    const { config: cmsConfig, ignored, server: serverConfig } = resolveCmsConfig(config)
 
     if (ignored.length > 0) {
       const logger = useLogger('nuxt-cms-core')
@@ -270,6 +271,96 @@ export default defineNuxtModule({
         `export {}`,
       ].join('\n'),
     }, { nitro: true, nuxt: true })
+
+    // ── Site availability (025) ───────────────────────────────────────────
+
+    // The texts of the maintenance page: server-only, like #cms/forms. Never
+    // in #cms/config, which ships to the browser.
+    const maintenanceTemplate = addTemplate({
+      filename: 'cms/maintenance.mjs',
+      write: true,
+      getContents: () => `export const cmsMaintenanceTexts = ${JSON.stringify(serverConfig.maintenanceTexts, null, 2)}`,
+    })
+
+    addTypeTemplate({
+      filename: 'cms/maintenance.d.ts',
+      getContents: () => [
+        `declare module '#cms/maintenance' {`,
+        `  import type { CmsMaintenanceTexts } from 'nuxt-cms-core/config'`,
+        `  export const cmsMaintenanceTexts: CmsMaintenanceTexts`,
+        `}`,
+        `declare module '#cms/public-assets' {`,
+        `  export const cmsPublicAssets: string[]`,
+        `}`,
+      ].join('\n'),
+    }, { nuxt: true, nitro: true })
+
+    nuxt.options.alias['#cms/maintenance'] = maintenanceTemplate.dst
+
+    if (!hasMaintenanceTexts(cmsConfig.defaultLocale, serverConfig.maintenanceTexts)) {
+      useLogger('nuxt-cms-core').warn(
+        `cms.config: the maintenance page has no texts for the default locale "${cmsConfig.defaultLocale}"; `
+        + 'it falls back to English. Add maintenance.texts for it (025).',
+      )
+    }
+
+    addTypeTemplate({
+      filename: 'cms/maintenance-hooks.d.ts',
+      getContents: () => [
+        `import type { CmsMaintenanceLocaleContext, CmsMaintenanceRenderContext, CmsMaintenanceRequestContext } from 'nuxt-cms-core/types'`,
+        `declare module 'nitropack/types' {`,
+        `  interface NitroRuntimeHooks {`,
+        `    'cms:maintenance:request': (context: CmsMaintenanceRequestContext) => void | Promise<void>`,
+        `    'cms:maintenance:locale': (context: CmsMaintenanceLocaleContext) => void | Promise<void>`,
+        `    'cms:maintenance:render': (context: CmsMaintenanceRenderContext) => void | Promise<void>`,
+        `  }`,
+        `}`,
+        `export {}`,
+      ].join('\n'),
+    }, { nitro: true, nuxt: true })
+
+    // The exact files of public/ of every layer, for the gate: they pass,
+    // anything else that only looks like a file does not. Read when Nitro
+    // bundles the server, after every module added its directories. The build
+    // assets directory passes as a whole (classify.ts).
+    // `nitro:init` is typed by @nuxt/nitro-server's augmentation, which this
+    // package's own typecheck (src/tsconfig.json) does not load.
+    const onNitroInit = nuxt.hook as unknown as (name: 'nitro:init', handler: (nitro: Nitro) => void) => void
+
+    onNitroInit('nitro:init', (nitro) => {
+      const buildAssetsDir = nuxt.options.app.buildAssetsDir.replace(/\/+$/, '')
+
+      nitro.options.virtual['#cms/public-assets'] = () => {
+        const files = new Set<string>()
+
+        for (const asset of nitro.options.publicAssets) {
+          const base = (asset.baseURL || '/').replace(/\/+$/, '')
+
+          if (base === buildAssetsDir || !existsSync(asset.dir)) {
+            continue
+          }
+
+          for (const file of listFiles(asset.dir)) {
+            const path = `${base}/${file}`
+            files.add(path)
+            files.add(encodeURI(path))
+          }
+        }
+
+        return `export const cmsPublicAssets = ${JSON.stringify([...files])}`
+      }
+
+      // Pages a CDN or the static server answers never reach the gate.
+      const bypassing = Object.entries(nitro.options.routeRules)
+        .filter(([, rule]) => rule.prerender || rule.isr)
+        .map(([path]) => path)
+
+      if (bypassing.length > 0) {
+        useLogger('nuxt-cms-core').warn(
+          `maintenance: prerendered or ISR routes are served without the server and stay open while the site is closed: ${bypassing.join(', ')} (docs/guides/site-availability.md).`,
+        )
+      }
+    })
 
     // /admin/* is reserved for Core (C-98). In a layer the project's page with
     // the same path and the project's middleware with the same name silently
@@ -485,6 +576,21 @@ function flattenPages(pages: NuxtPage[], parent = ''): { path: string, name?: st
   return pages.flatMap((page) => {
     const path = page.path.startsWith('/') ? page.path : `${parent.replace(/\/$/, '')}/${page.path}`
     return [{ path, name: page.name }, ...flattenPages(page.children ?? [], path)]
+  })
+}
+
+/** Whether the maintenance page has a full set of texts for a locale: the site's, else Core's. */
+function hasMaintenanceTexts(locale: string, texts: CmsMaintenanceTexts): boolean {
+  const own = texts[locale] ?? texts[locale.split('-', 1)[0] ?? locale]
+  const core = (CMS_MAINTENANCE_CORE_LOCALES as readonly string[]).includes(locale.split('-', 1)[0] ?? locale)
+  return core || Boolean(own?.title && own.description && own.teamLogin)
+}
+
+/** Files under a directory, as `/`-separated paths relative to it. */
+function listFiles(dir: string, prefix = ''): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const relative = prefix ? `${prefix}/${entry.name}` : entry.name
+    return entry.isDirectory() ? listFiles(join(dir, entry.name), relative) : entry.isFile() ? [relative] : []
   })
 }
 

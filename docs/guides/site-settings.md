@@ -33,7 +33,8 @@ const socialLinks = computed<CmsSocialLink[]>(() => settings.value?.socialLinks 
 | `socialLinks` | `CmsSocialLink[]` | `{ network, url }` лише заданих мереж, завжди в порядку `instagram, facebook, youtube, tiktok, telegram` |
 | `logo` | `CmsMedia \| null` | `null`, якщо не вибрано або файл видалено з медіатеки |
 | `favicon` | `CmsMedia \| null` | Збережене значення для сумісності; в адмінці не редагується (нижче) |
-| `analyticsEnabled`, `maintenanceMode` | `boolean` | Службові; maintenance — епік 025 |
+| `analyticsEnabled` | `boolean` | Службове: перемикач збору статистики (013) |
+| `maintenanceMode` | `boolean` | Сайт закрито для відвідувачів (025). Відвідувачам Core сам віддає сторінку обслуговування; на сайті прапорець бачать лише активні члени CMS — для власної позначки ([site-availability.md](./site-availability.md)) |
 
 `CmsSocialNetwork` — `'instagram' | 'facebook' | 'youtube' | 'tiktok' | 'telegram'`. Нова мережа — зміна Core, не
 налаштування; код сайту має бути готовий, що список коротший або порожній.

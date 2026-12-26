@@ -90,6 +90,17 @@ export function getSupabaseAuthClient(request?: H3Event): SupabaseClient<Databas
   return client
 }
 
+/**
+ * Drops the session client cached on this request (025). Nitro's route cache
+ * renders with the visitor's cookies stripped but shares `event.context`: a
+ * client left there by the maintenance gate would render a member's session
+ * into a page the cache then serves to everyone. Cookies it already wrote stay
+ * on the response.
+ */
+export function forgetSupabaseAuthClient(request: H3Event): void {
+  (request.context as AuthEventContext)[AUTH_CLIENT_KEY] = undefined
+}
+
 function writeAuthCookies(
   event: H3Event,
   cookies: { name: string, value: string, options: CookieOptions }[],

@@ -58,6 +58,8 @@ export default defineCmsTexts({
   'forms.errors.resubmit': 'The form could not be sent. Please send it again.',
   'forms.problems.invalid': 'Please correct the marked fields.',
   'forms.problems.disabled': 'This form does not accept messages right now.',
+  // 025: the site is closed for visitors.
+  'forms.problems.maintenance': 'The site is temporarily unavailable. Please try sending later.',
   'forms.problems.rate_limited': 'Too many messages. Try again in a few minutes.',
   'forms.problems.unavailable': 'The message could not be sent. Try again later.',
   'forms.problems.network': 'No connection. Check it and send again.',
